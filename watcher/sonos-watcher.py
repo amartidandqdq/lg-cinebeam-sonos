@@ -665,6 +665,7 @@ class RootError(RuntimeError):
     def __init__(self, reason, detail=""):
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
+        self.detail = detail
 
 
 BT2 = "luna://com.webos.service.bluetooth2"
@@ -1187,9 +1188,23 @@ def last_attempt():
     return None
 
 
+def configured_root_probe():
+    """The root transport built from the settings, not probed yet."""
+    return RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
+
+
 def root_probe():
     """The root transport selected by ROOT_MODE (not probed yet), or None in ssap mode."""
-    return None if ROOT_MODE == "ssap" else RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
+    return None if ROOT_MODE == "ssap" else configured_root_probe()
+
+
+def ready_root_probe():
+    """The configured root transport, probed: RootError("root_unavailable", detail) when it is down.
+    Used by the Q1 battery whatever ROOT_MODE says, since the battery only reads."""
+    probe = configured_root_probe()
+    if not probe.probe():
+        raise RootError("root_unavailable", probe.reason_detail)
+    return probe
 
 
 def root_diagnose():
@@ -1419,9 +1434,7 @@ def main():
 def q1_capture(path):
     """--q1-capture: the read-only Q1 battery filed as JSON evidence, the snoop trace next to it."""
     path = pathlib.Path(path)
-    probe = RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
-    if not probe.probe():
-        raise SessionError(f"root unavailable: {probe.reason_detail}")
+    probe = ready_root_probe()
     path.write_text(json.dumps(q1_report(probe, SONOS_BT), indent=1, sort_keys=True), encoding="utf-8")
     probe.fetch_snoop(path.parent)
 

@@ -75,3 +75,18 @@ def test_repair_counts_already_connected_as_accepted(battery, watcher, monkeypat
     assert repair['note'].startswith('131 already connected')
     assert repair['link_after'] == 'unavailable'
     assert watcher.A2DP_CONNECT in asked
+
+
+def test_root_down_is_a_json_error(battery, watcher, monkeypatch, capsys):
+    module, asked = battery
+
+    class DownProbe(watcher.RootProbe):
+        def probe(self):
+            self.lost(watcher.RootError("ssh_failed", "no route"))
+            return False
+
+    monkeypatch.setattr(watcher, 'RootProbe', DownProbe)
+    monkeypatch.setattr(sys, 'argv', ['q1_battery.py'])
+    assert module.main() == 2
+    error = json.loads(capsys.readouterr().err)
+    assert error == {'error': 'root_unavailable', 'detail': 'ssh_failed: no route'}

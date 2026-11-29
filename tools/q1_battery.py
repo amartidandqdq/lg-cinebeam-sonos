@@ -54,9 +54,10 @@ def main():
     except ValueError as exc:
         print(json.dumps({"error": "config_invalid", "detail": str(exc)}), file=sys.stderr)
         return 2
-    probe = watcher.RootProbe(watcher.HOST, watcher.ROOT_SSH_KEY, watcher.ROOT_KNOWN_HOSTS)
-    if not probe.probe():
-        print(json.dumps({"error": "root_unavailable", "detail": probe.reason_detail}), file=sys.stderr)
+    try:
+        probe = watcher.ready_root_probe()
+    except watcher.RootError as exc:
+        print(json.dumps({"error": exc.reason, "detail": exc.detail}), file=sys.stderr)
         return 2
 
     report = watcher.q1_report(probe, watcher.SONOS_BT)
