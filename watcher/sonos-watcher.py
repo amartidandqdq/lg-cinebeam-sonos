@@ -283,6 +283,11 @@ class Phase(str, Enum):
     WATCH = "WATCH"                      # settled for this power-on; only drops/blips can reopen it
 
 
+class LinkUpdate(NamedTuple):
+    capture: bool
+    changed: bool
+
+
 class Recovery:
     """Decisions of the main loop, without I/O: main() probes, reads and connects; this class decides.
     Every phase change goes through _enter(), which logs `state=OLD->NEW reason=...`."""
@@ -392,18 +397,23 @@ class Recovery:
         self.last_bt, self.had_miss = kind == "TARGET", False
         return None
 
+    def link_seen(self, state):
+        """A link state read outside WATCH (WS down): shown in state.json, no decision taken."""
+        self.link = state
+
     def on_link(self, state):
         """Enregistre un etat du lien A2DP lu par le root (appele en WATCH sur route cible).
-        True quand cette lecture ouvre un episode down/unavailable dont la batterie Q1 doit capturer
+        capture: cette lecture ouvre un episode down/unavailable dont la batterie Q1 doit capturer
         l'evidence tout de suite : l'etat est ephemere (le lien se retablit seul). Une capture par
-        episode, au plus Q1_MAX_CAPTURES par allumage, tous episodes confondus."""
-        was_flagged = self.link_flag
+        episode, au plus Q1_MAX_CAPTURES par allumage, tous episodes confondus.
+        changed: the state differs from the previous reading (a link transition)."""
+        was_flagged, previous = self.link_flag, self.link
         self._track_link(state)
-        if (self.link_flag and not was_flagged and state in ("down", "unavailable")
-                and self.q1_captures < Q1_MAX_CAPTURES):
+        capture = (self.link_flag and not was_flagged and state in ("down", "unavailable")
+                   and self.q1_captures < Q1_MAX_CAPTURES)
+        if capture:
             self.q1_captures += 1
-            return True
-        return False
+        return LinkUpdate(capture=capture, changed=state != previous)
 
     def _track_link(self, state):
         """Etape 1 : rendre la panne visible (route TARGET + lien mort, le cas du 2026-11-09 19:52) ;
@@ -1269,6 +1279,11 @@ class LinkCadence:
     def transition(self, now):
         self.hot_until = now + LINK_HOT_WINDOW
 
+    def restored(self, now):
+        """The session is back: read the link now, then in the hot regime."""
+        self.transition(now)
+        self.next_read = now
+
     def route_read(self, kind, now):
         if kind != self.route:
             self.route = kind
@@ -1359,8 +1374,9 @@ def main():
                 # Le root garde la visibilite pendant une panne SSAP : lecture seule, aucune
                 # action possible sans session (popup, route, ecriture restent SSAP).
                 try:
-                    recovery.link = probe.link_status()
-                    log(f"WS tombe — lien A2DP (root): {recovery.link}")
+                    state = probe.link_status()
+                    recovery.link_seen(state)
+                    log(f"WS tombe — lien A2DP (root): {state}")
                 except RootError as exc:
                     probe.lost(exc)
                     log(f"WS tombe — lien A2DP illisible ({exc})")
@@ -1368,8 +1384,7 @@ def main():
             continue
         if recovery.session_restored():
             log("WS retabli")
-            cadence.transition(time.monotonic())
-            cadence.next_read = time.monotonic()
+            cadence.restored(time.monotonic())
 
         try:
             out = sound_output(ws)
@@ -1392,10 +1407,10 @@ def main():
                 probe.lost(exc)
                 log(f"lecture lien root impossible ({exc}) — re-evaluation au prochain allumage")
             else:
-                previous = recovery.link
-                if recovery.on_link(state):
+                update = recovery.on_link(state)
+                if update.capture:
                     spawn_q1_capture(state)
-                if state != previous:
+                if update.changed:
                     cadence.transition(time.monotonic())
         close(ws)
         time.sleep(POLL)
