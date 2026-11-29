@@ -34,7 +34,7 @@ def test_registration_ignores_prompt_then_requires_registered(watcher):
 
 def test_every_request_gets_its_own_id_so_a_late_reply_is_never_taken_for_a_newer_one(watcher):
     class Late(WS):
-        """Answers each request with the reply to the previous one first, then its own."""
+        """Replies to each request with its own id; the test injects a stale reply before the second call."""
         def __init__(self):
             super().__init__([])
             self.replies = []
