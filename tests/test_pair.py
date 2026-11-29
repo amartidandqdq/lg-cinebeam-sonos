@@ -19,9 +19,10 @@ def test_existing_pair_key_is_never_replaced_on_refusal(tmp_path, monkeypatch):
             pass
     class Core:
         SessionError = RuntimeError
-        def validate_tls_policy(self):
+        TLS_SETTINGS = ()
+        def validate_config(self, names):
             pass
-        def secure_connect(self, url):
+        def open_ws(self):
             return Socket()
         def read_key(self):
             return key.read_text()
@@ -31,3 +32,16 @@ def test_existing_pair_key_is_never_replaced_on_refusal(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         pair.pair('192.0.2.2', key)
     assert key.read_text() == 'private-existing-key'
+
+
+@pytest.mark.parametrize('env,error', [({}, 'TLS requires'),
+                                       ({'ALLOW_INSECURE_TLS': '1', 'TLS_FINGERPRINT': 'abc'}, 'TLS_FINGERPRINT')])
+def test_pairing_applies_the_environment_tls_policy_before_connecting(tmp_path, monkeypatch, env, error):
+    source = pathlib.Path(__file__).resolve().parents[1]/'tools/pair.py'
+    spec = importlib.util.spec_from_file_location('pair_tool', source)
+    pair = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pair)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=error):
+        pair.pair('192.0.2.2', tmp_path/'client-key.txt')

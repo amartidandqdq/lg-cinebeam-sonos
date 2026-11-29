@@ -47,6 +47,9 @@ def test_valid_screenshot_confirms_focus(watcher, monkeypatch, popup_image):
 
 
 def test_unknown_firmware_disables_menu(watcher, monkeypatch):
-    monkeypatch.setattr(watcher, 'MENU_FALLBACK', True)
-    monkeypatch.setattr(watcher, 'MENU_PROFILE', 'unknown')
-    assert watcher.methods_for(0, False) == ['luna', 'luna']
+    monkeypatch.setenv('SONOS_BT', '12:34:56:78:9a:bc')
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    monkeypatch.setenv('MENU_FALLBACK', '1')
+    monkeypatch.setenv('MENU_PROFILE', 'unknown')
+    with pytest.raises(ValueError, match='MENU_PROFILE'):
+        watcher.validate_config()

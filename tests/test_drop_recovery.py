@@ -6,8 +6,8 @@ DROP = {"out": "tv_speaker"}
 
 
 @pytest.fixture
-def drops_on(watcher, monkeypatch):
-    monkeypatch.setattr(watcher, "AUTO_RECOVER_DROPS", True)
+def drops_on(monkeypatch):
+    monkeypatch.setenv("AUTO_RECOVER_DROPS", "1")
 
 
 def test_drop_is_ignored_by_default(sim):  # noqa: F811

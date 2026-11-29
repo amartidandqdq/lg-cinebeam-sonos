@@ -35,10 +35,10 @@ def load_watcher():
 
 def pair(host, key_file, permissions=None):
     core = load_watcher()
+    core.validate_config(core.TLS_SETTINGS)
     core.HOST = host
     core.CK_FILE = key_file
-    core.validate_tls_policy()
-    with core.secure_connect(f'wss://{host}:3001/ssap/local') as ws:
+    with core.open_ws() as ws:
         if key_file.exists():
             core.register(ws, core.read_key())
             return 'Existing key accepted; unchanged.'

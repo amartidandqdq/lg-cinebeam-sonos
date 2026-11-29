@@ -1,5 +1,6 @@
 import importlib.util
 import pathlib
+import sys
 
 import pytest
 
@@ -13,6 +14,20 @@ def test_invalid_configuration_has_clean_error(watcher, monkeypatch, name, value
     monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
     with pytest.raises(ValueError):
         watcher.validate_config()
+
+
+@pytest.mark.parametrize('name', ['LINK_POLL', 'LINK_POLL_CALM', 'LINK_POLL_HOT', 'WARMUP'])
+def test_invalid_number_exits_cleanly_instead_of_crashing_at_import(monkeypatch, capsys, name):
+    monkeypatch.setenv(name, 'abc')
+    monkeypatch.setenv('SONOS_BT', '12:34:56:78:9a:bc')
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    source = pathlib.Path(__file__).resolve().parents[1]/'watcher/sonos-watcher.py'
+    spec = importlib.util.spec_from_file_location('fresh_watcher', source)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    monkeypatch.setattr(sys, 'argv', ['sonos-watcher.py', '--diagnose'])
+    assert fresh.cli() == 2
+    assert 'Traceback' not in capsys.readouterr().err
 
 
 def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):

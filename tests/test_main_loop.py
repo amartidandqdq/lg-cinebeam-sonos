@@ -58,13 +58,11 @@ def sim(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "CK_FILE", ck)
     monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
     monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
-    monkeypatch.setattr(watcher, "SONOS_BT", "12:34:56:78:9a:bc")
-    monkeypatch.setattr(watcher, "ALLOW_INSECURE_TLS", True)
-    monkeypatch.setattr(watcher, "TLS_FINGERPRINT", "")
-    monkeypatch.setattr(watcher, "AUTO_RECOVER_BLIPS", False)
-    monkeypatch.setattr(watcher, "MENU_FALLBACK", True)
-    monkeypatch.setattr(watcher, "MENU_PROFILE", "hu710qke-webos24")
-    monkeypatch.setattr(watcher, "ROOT_MODE", "ssap")  # hermetic: no SSH attempt in loop tests
+    monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
+    monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
+    monkeypatch.setenv("MENU_FALLBACK", "1")
+    monkeypatch.setenv("MENU_PROFILE", "hu710qke-webos24")
+    monkeypatch.setenv("ROOT_MODE", "ssap")  # hermetic: no SSH attempt in loop tests
 
     def run():
         if st["start_cycle"]:
@@ -175,7 +173,7 @@ def test_ambiguous_outage_does_not_take_output_back(sim):
 
 
 def test_failed_blip_recovery_follows_retry_ladder(sim, watcher, monkeypatch):
-    monkeypatch.setattr(watcher, "AUTO_RECOVER_BLIPS", True)
+    monkeypatch.setenv("AUTO_RECOVER_BLIPS", "1")
     sim["script"] = [True, "reboot", {"connect_works": False}, True]
     sim["run"]()
     log = watcher.LOG_FILE.read_text()
@@ -184,6 +182,6 @@ def test_failed_blip_recovery_follows_retry_ladder(sim, watcher, monkeypatch):
 
 
 def test_explicit_blip_recovery_is_luna_only(sim, watcher, monkeypatch):
-    monkeypatch.setattr(watcher, "AUTO_RECOVER_BLIPS", True)
+    monkeypatch.setenv("AUTO_RECOVER_BLIPS", "1")
     sim["script"] = [True, "reboot", True]
     assert sim["run"]() == ["luna", "luna"]

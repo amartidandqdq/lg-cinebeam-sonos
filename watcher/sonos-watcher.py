@@ -30,7 +30,6 @@ from typing import NamedTuple
 from PIL import Image, ImageStat
 from websockets.sync.client import connect
 
-HOST = os.environ.get("LG_HOST", "192.168.1.2")  # IP LAN du projecteur (reserver sur la box)
 PORT = 3001
 CK_FILE = pathlib.Path.home() / "sonos-watcher" / "client-key.txt"
 LOG_FILE = pathlib.Path.home() / "sonos-watcher" / "watcher.log"
@@ -38,29 +37,172 @@ PAUSE_FILE = LOG_FILE.parent / "paused"
 TARGET = "bt_soundbar"  # nom qui reconnecte la Sonos (bt_audio est annule)
 POLL = 10          # s entre deux sondes quand le projecteur est joignable
 SCAN = 15          # s entre deux scans quand il est eteint
-WARMUP = os.environ.get("WARMUP", 25)  # s d'attente apres l'allumage (services webOS)
 OFF_AFTER = 4      # sondes ratees d'affilee avant de conclure "eteint" (coupure LAN != extinction)
 BLIP_POLL = 5      # s entre deux sondes quand une sonde vient d'echouer
 RETRY_DELAYS = (15, 120, 600, 1800)  # s avant chaque reprise apres un echec ; ensuite on abandonne
 ROLLBACK_PAUSE = 2  # s entre deux essais luna quand la sortie est revenue sur tv_speaker
 CHANGE_OUTPUT_TIMEOUT = 10  # s : le projecteur repond lentement juste apres la connexion BT
-STABILITY_SECONDS = os.environ.get("STABILITY_SECONDS", 10)
-MENU_FALLBACK = os.environ.get("MENU_FALLBACK", "0") == "1"
-MENU_PROFILE = os.environ.get("MENU_PROFILE", "")
-AUTO_RECOVER_BLIPS = os.environ.get("AUTO_RECOVER_BLIPS", "0") == "1"
-# Reconnexion quand la route BT retombe sur tv_speaker projecteur allume (Sonos decrochee).
-AUTO_RECOVER_DROPS = os.environ.get("AUTO_RECOVER_DROPS", "0") == "1"
 DROP_CONFIRM_READS = 2   # lectures tv_speaker consecutives (>= 1 POLL) avant d'agir
 MAX_DROP_RECOVERIES = 5  # par allumage : au-dela, on laisse la sortie telle quelle
-ROOT_MODE = os.environ.get("ROOT_MODE", "auto")  # auto|ssap|root : lecture du lien A2DP par SSH root
-ROOT_SSH_KEY = os.environ.get("ROOT_SSH_KEY", str(pathlib.Path.home() / ".ssh" / "id_ed25519"))
-ROOT_KNOWN_HOSTS = os.environ.get("ROOT_KNOWN_HOSTS", str(pathlib.Path.home() / ".ssh" / "known_hosts.cinebeam"))
-LINK_POLL = float(os.environ.get("LINK_POLL", 60))  # s entre deux lectures du lien : WS tombe + repli
-LINK_POLL_CALM = float(os.environ.get("LINK_POLL_CALM", 300))  # s, regime calme : lien stable
-LINK_POLL_HOT = float(os.environ.get("LINK_POLL_HOT", 30))     # s, regime chaud apres une transition
 LINK_HOT_WINDOW = 900.0  # s de regime chaud apres une transition de route ou de lien
 LINK_CONFIRM_READS = 2  # lectures lien non connecte consecutives avant de declarer bt_link_lost
 Q1_MAX_CAPTURES = 5     # captures Q1 par allumage : un episode = une capture, pas plus
+MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
+
+# --- settings: defaults here, values from the environment only through validate_config() ---
+HOST = "192.168.1.2"  # LG_HOST : IP LAN du projecteur (reserver sur la box)
+SONOS_BT = ""  # adresse BT de l'Arc Ultra (= MAC Wi-Fi), requise
+WARMUP = 25.0  # s d'attente apres l'allumage (services webOS)
+STABILITY_SECONDS = 10.0
+TLS_FINGERPRINT = ""
+ALLOW_INSECURE_TLS = False
+AUTO_RECOVER_BLIPS = False
+AUTO_RECOVER_DROPS = False  # reconnexion quand la route BT retombe sur tv_speaker projecteur allume
+MENU_FALLBACK = False
+MENU_PROFILE = ""
+MEASURED_MENU_PROFILE = "hu710qke-webos24"
+# Settings -> Sound -> Sound Out -> Use Wireless Speaker -> (options) -> 1er appareil enregistre
+# (Living Room SONOS XXXX) -> Connect. Releve a l'ecran le 2026-10-25 sur webOS 24.
+DEFAULT_MENU_KEYS = ["DOWN", "ENTER", "RIGHT", "DOWN", "ENTER", "DOWN", "DOWN", "ENTER",
+                     "RIGHT", "ENTER", "DOWN", "ENTER", "DOWN", "ENTER"]
+MENU_KEYS = DEFAULT_MENU_KEYS
+ROOT_MODE = "auto"  # auto|ssap|root : transport SSH root vers le projecteur
+ROOT_SSH_KEY = str(pathlib.Path.home() / ".ssh" / "id_ed25519")
+ROOT_KNOWN_HOSTS = str(pathlib.Path.home() / ".ssh" / "known_hosts.cinebeam")
+LINK_POLL = 60.0  # s entre deux lectures du lien quand le WS est tombe
+LINK_POLL_CALM = 300.0  # s, regime calme : lien stable
+LINK_POLL_HOT = 30.0  # s, regime chaud apres une transition
+
+
+def validate_bt(addr):
+    """Adresse BT bien formee et pas le placeholder du depot."""
+    addr = addr.strip().lower()
+    if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", addr) or addr.startswith("aa:bb:cc:"):
+        raise ValueError("SONOS_BT absent ou invalide (attendu aa:bb:cc:dd:ee:ff, voir watcher.env.example)")
+    return addr
+
+
+def parse_keys(text):
+    return [k.strip().upper() for k in text.split(",") if k.strip()] or DEFAULT_MENU_KEYS
+
+
+def _menu_keys(text):
+    keys = parse_keys(text)
+    if len(keys) > 32:
+        raise ValueError("must contain at most 32 keys")
+    if any(key not in {"UP", "DOWN", "LEFT", "RIGHT", "ENTER", "EXIT", "BACK", "HOME"} for key in keys):
+        raise ValueError("contains an unsupported key")
+    return keys
+
+
+def _host(text):
+    if len(text) > 253 or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+                              for part in text.split(".")):
+        raise ValueError("must be a host name or IPv4 address, without scheme or port")
+    return text
+
+
+def _number(low, high):
+    def parse(text):
+        try:
+            value = float(text)
+        except ValueError:
+            raise ValueError("must be numeric") from None
+        if not low <= value <= high:
+            raise ValueError(f"must be between {low} and {high}")
+        return value
+    return parse
+
+
+def _choice(*allowed):
+    def parse(text):
+        if text not in allowed:
+            raise ValueError("must be one of " + ", ".join(allowed))
+        return text
+    return parse
+
+
+def _flag(text):
+    if text not in ("0", "1"):
+        raise ValueError("must be 0 or 1")
+    return text == "1"
+
+
+def _fingerprint(text):
+    pin = text.replace(":", "").lower()
+    if pin and not re.fullmatch(r"[0-9a-f]{64}", pin):
+        raise ValueError("must contain a SHA256 fingerprint")
+    return pin
+
+
+# environment variable -> (module global, parser)
+SETTINGS = {
+    "LG_HOST": ("HOST", _host),
+    "SONOS_BT": ("SONOS_BT", validate_bt),
+    "WARMUP": ("WARMUP", _number(0, 300)),
+    "STABILITY_SECONDS": ("STABILITY_SECONDS", _number(10, 60)),
+    "TLS_FINGERPRINT": ("TLS_FINGERPRINT", _fingerprint),
+    "ALLOW_INSECURE_TLS": ("ALLOW_INSECURE_TLS", _flag),
+    "AUTO_RECOVER_BLIPS": ("AUTO_RECOVER_BLIPS", _flag),
+    "AUTO_RECOVER_DROPS": ("AUTO_RECOVER_DROPS", _flag),
+    "MENU_FALLBACK": ("MENU_FALLBACK", _flag),
+    "MENU_PROFILE": ("MENU_PROFILE", str),
+    "MENU_KEYS": ("MENU_KEYS", _menu_keys),
+    "ROOT_MODE": ("ROOT_MODE", _choice("auto", "ssap", "root")),
+    "ROOT_SSH_KEY": ("ROOT_SSH_KEY", str),
+    "ROOT_KNOWN_HOSTS": ("ROOT_KNOWN_HOSTS", str),
+    "LINK_POLL": ("LINK_POLL", _number(20, 600)),
+    "LINK_POLL_CALM": ("LINK_POLL_CALM", _number(60, 600)),
+    "LINK_POLL_HOT": ("LINK_POLL_HOT", _number(20, 120)),
+}
+DEFAULTS = {name: globals()[attr] for name, (attr, _) in SETTINGS.items()}
+TLS_SETTINGS = ("TLS_FINGERPRINT", "ALLOW_INSECURE_TLS")
+
+
+def _check_tls(values):
+    if not values["TLS_FINGERPRINT"] and not values["ALLOW_INSECURE_TLS"]:
+        raise ValueError("TLS requires a verified TLS_FINGERPRINT or explicit ALLOW_INSECURE_TLS=1")
+
+
+def _check_bt(values):
+    if not values["SONOS_BT"]:
+        validate_bt("")
+
+
+def _check_menu(values):
+    if values["MENU_FALLBACK"] and values["MENU_PROFILE"] != MEASURED_MENU_PROFILE:
+        raise ValueError("MENU_FALLBACK requires the measured MENU_PROFILE")
+
+
+def _check_link_poll(values):
+    if values["LINK_POLL_HOT"] > values["LINK_POLL_CALM"]:
+        raise ValueError("LINK_POLL_HOT must not exceed LINK_POLL_CALM")
+
+
+# rules between settings, checked when every setting they read is validated
+CHECKS = ((("SONOS_BT",), _check_bt), (TLS_SETTINGS, _check_tls),
+          (("MENU_FALLBACK", "MENU_PROFILE"), _check_menu), (("LINK_POLL_HOT", "LINK_POLL_CALM"), _check_link_poll))
+
+
+def validate_config(names=tuple(SETTINGS)):
+    """Read the named settings from the environment (default: all), validate, then apply them."""
+    values = {}
+    for name in names:
+        attr, parse = SETTINGS[name]
+        text = os.environ.get(name)
+        try:
+            values[attr] = DEFAULTS[name] if text is None else parse(text)
+        except ValueError as exc:
+            message = str(exc)
+            raise ValueError(message if message.startswith(name) else f"{name} {message}") from None
+    for needed, check in CHECKS:
+        if set(needed) <= set(names):
+            check(values)
+    globals().update(values)
+
+
+def validate_tls_policy():
+    _check_tls(globals())
 
 
 def classify_output(output):
@@ -70,11 +212,9 @@ def classify_output(output):
         return "DEFAULT_FALLBACK"
     return "OTHER_USER_OUTPUT" if isinstance(output, str) and output else "UNKNOWN"
 
-# ponytail: TLS non verifie, le projecteur presente un certificat auto-signe. Risque accepte sur
-# un LAN domestique ; ne pas exposer le port 3001 hors du reseau local.
-TLS_FINGERPRINT = os.environ.get("TLS_FINGERPRINT", "").replace(":", "").lower()
-ALLOW_INSECURE_TLS = os.environ.get("ALLOW_INSECURE_TLS", "0") == "1"
-MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
+
+# The projector presents a self-signed certificate: trust comes from TLS_FINGERPRINT, or from the
+# explicit ALLOW_INSECURE_TLS home-LAN opt-in; port 3001 must never be exposed outside the LAN.
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
@@ -108,7 +248,7 @@ def methods_for(failed_rounds, adopted, root_ok=False):
     rejoue des touches visibles a l'ecran : uniquement au 1er tour apres un vrai allumage,
     jamais en reprise ni sur un projecteur deja allume (`adopted`)."""
     base = ["root", "luna"] if root_ok else ["luna", "luna"]
-    if failed_rounds == 0 and not adopted and MENU_FALLBACK and MENU_PROFILE == "hu710qke-webos24":
+    if failed_rounds == 0 and not adopted and MENU_FALLBACK:
         return base + ["menu"]
     return base
 
@@ -356,18 +496,6 @@ def load_state():
     return state
 
 
-def validate_bt(addr):
-    """Adresse BT bien formee et pas le placeholder du depot."""
-    addr = addr.strip().lower()
-    if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", addr) or addr.startswith("aa:bb:cc:"):
-        raise ValueError("SONOS_BT absent ou invalide (attendu aa:bb:cc:dd:ee:ff, voir watcher.env.example)")
-    return addr
-
-
-def parse_keys(text):
-    return [k.strip().upper() for k in text.split(",") if k.strip()] or DEFAULT_MENU_KEYS
-
-
 def log(msg):
     line = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {msg}"
     print(line, flush=True)
@@ -393,13 +521,6 @@ class SessionError(RuntimeError):
     pass
 
 
-def validate_tls_policy():
-    if TLS_FINGERPRINT and not re.fullmatch(r"[0-9a-f]{64}", TLS_FINGERPRINT):
-        raise ValueError("TLS_FINGERPRINT must contain a SHA256 fingerprint")
-    if not TLS_FINGERPRINT and not ALLOW_INSECURE_TLS:
-        raise ValueError("TLS requires a verified TLS_FINGERPRINT or explicit ALLOW_INSECURE_TLS=1")
-
-
 def verify_certificate(certificate):
     if TLS_FINGERPRINT and not hmac.compare_digest(hashlib.sha256(certificate).hexdigest(), TLS_FINGERPRINT):
         raise ValueError("certificate fingerprint mismatch")
@@ -409,7 +530,7 @@ def secure_connect(url):
     validate_tls_policy()
     parsed = urllib.parse.urlsplit(url)
     if (parsed.scheme != "wss" or parsed.hostname != HOST or parsed.username or parsed.password
-            or parsed.port not in (None, 3001)):
+            or parsed.port not in (None, PORT)):
         raise ValueError("untrusted websocket destination")
     ws = connect(url, ssl=ctx, origin=None, open_timeout=8, legacy=True)
     try:
@@ -470,13 +591,6 @@ def call(ws, n, uri, payload=None, t=5):
         raise SessionError("request_invalid_or_disconnected") from exc
 
 
-# Settings -> Sound -> Sound Out -> Use Wireless Speaker -> (options) -> 1er appareil enregistre
-# (Living Room SONOS XXXX) -> Connect. Releve a l'ecran le 2026-10-25 sur webOS 24.
-DEFAULT_MENU_KEYS = ["DOWN", "ENTER", "RIGHT", "DOWN", "ENTER", "DOWN", "DOWN", "ENTER",
-                     "RIGHT", "ENTER", "DOWN", "ENTER", "DOWN", "ENTER"]
-MENU_KEYS = parse_keys(os.environ.get("MENU_KEYS", ""))
-
-
 def audio_action_allowed(ws, n):
     if PAUSE_FILE.exists():
         return False
@@ -501,9 +615,6 @@ def menu_connect(ws, n):
         time.sleep(6)
         if audio_action_allowed(ws, n + 40):
             sp.send("type:button\nname:EXIT\n\n")
-
-
-SONOS_BT = os.environ.get("SONOS_BT", "")  # adresse BT de l'Arc Ultra (= MAC Wi-Fi)
 
 
 class RootError(RuntimeError):
@@ -979,71 +1090,6 @@ def connect_round(ws, n, methods, probe=None):
             return result, n
         time.sleep(ROLLBACK_PAUSE if result.reason == "output_rolled_back" else 5)
     return result, n
-
-
-def validate_config():
-    values = {}
-    host = os.environ.get("LG_HOST", HOST)
-    if (len(host) > 253 or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
-                               for part in host.split("."))):
-        raise ValueError("LG_HOST must be a host name or IPv4 address, without scheme or port")
-    values["HOST"] = host
-    values["SONOS_BT"] = validate_bt(os.environ.get("SONOS_BT", SONOS_BT))
-    for name, current, minimum, maximum in (("WARMUP", WARMUP, 0, 300),
-                                            ("STABILITY_SECONDS", STABILITY_SECONDS, 10, 60)):
-        try:
-            value = float(os.environ.get(name, current))
-        except (TypeError, ValueError):
-            raise ValueError(f"{name} must be numeric") from None
-        if not minimum <= value <= maximum:
-            raise ValueError(f"{name} must be between {minimum} and {maximum}")
-        values[name] = value
-    if os.environ.get("ROOT_MODE", ROOT_MODE) not in ("auto", "ssap", "root"):
-        raise ValueError("ROOT_MODE must be auto, ssap or root")
-    values["ROOT_MODE"] = os.environ.get("ROOT_MODE", ROOT_MODE)
-    values["ROOT_SSH_KEY"] = os.environ.get("ROOT_SSH_KEY", ROOT_SSH_KEY)
-    values["ROOT_KNOWN_HOSTS"] = os.environ.get("ROOT_KNOWN_HOSTS", ROOT_KNOWN_HOSTS)
-    try:
-        link_poll = float(os.environ.get("LINK_POLL", LINK_POLL))
-    except (TypeError, ValueError):
-        raise ValueError("LINK_POLL must be numeric") from None
-    if not 20 <= link_poll <= 600:
-        raise ValueError("LINK_POLL must be between 20 and 600 seconds")
-    values["LINK_POLL"] = link_poll
-    try:
-        link_poll_calm = float(os.environ.get("LINK_POLL_CALM", LINK_POLL_CALM))
-        link_poll_hot = float(os.environ.get("LINK_POLL_HOT", LINK_POLL_HOT))
-    except (TypeError, ValueError):
-        raise ValueError("LINK_POLL_CALM and LINK_POLL_HOT must be numeric") from None
-    if not 60 <= link_poll_calm <= 600:
-        raise ValueError("LINK_POLL_CALM must be between 60 and 600 seconds")
-    if not 20 <= link_poll_hot <= 120:
-        raise ValueError("LINK_POLL_HOT must be between 20 and 120 seconds")
-    if link_poll_hot > link_poll_calm:
-        raise ValueError("LINK_POLL_HOT must not exceed LINK_POLL_CALM")
-    values["LINK_POLL_CALM"] = link_poll_calm
-    values["LINK_POLL_HOT"] = link_poll_hot
-    keys = parse_keys(os.environ.get("MENU_KEYS", ",".join(MENU_KEYS)))
-    if len(keys) > 32:
-        raise ValueError("MENU_KEYS must contain at most 32 keys")
-    if any(key not in {"UP", "DOWN", "LEFT", "RIGHT", "ENTER", "EXIT", "BACK", "HOME"} for key in keys):
-        raise ValueError("MENU_KEYS contains an unsupported key")
-    values["MENU_KEYS"] = keys
-    for name in ("AUTO_RECOVER_BLIPS", "AUTO_RECOVER_DROPS", "MENU_FALLBACK", "ALLOW_INSECURE_TLS"):
-        text = os.environ.get(name, "1" if globals()[name] else "0")
-        if text not in ("0", "1"):
-            raise ValueError(f"{name} must be 0 or 1")
-        values[name] = text == "1"
-    fingerprint = os.environ.get("TLS_FINGERPRINT", TLS_FINGERPRINT).replace(":", "").lower()
-    if fingerprint and not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
-        raise ValueError("TLS_FINGERPRINT must be SHA256")
-    if not fingerprint and not values["ALLOW_INSECURE_TLS"]:
-        raise ValueError("TLS pin or explicit insecure-LAN opt-in required")
-    values["TLS_FINGERPRINT"] = fingerprint
-    values["MENU_PROFILE"] = os.environ.get("MENU_PROFILE", MENU_PROFILE)
-    if values["MENU_FALLBACK"] and values["MENU_PROFILE"] != "hu710qke-webos24":
-        raise ValueError("MENU_FALLBACK requires the measured MENU_PROFILE")
-    globals().update(values)
 
 
 def read_key():

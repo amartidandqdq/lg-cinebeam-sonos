@@ -152,16 +152,16 @@ def test_snapshot_carries_link_state(rec):
 # --- config validation ---
 
 def test_validate_config_rejects_bad_root_mode(watcher, monkeypatch):
-    monkeypatch.setattr(watcher, "ALLOW_INSECURE_TLS", True)
-    monkeypatch.setattr(watcher, "SONOS_BT", "12:34:56:78:9a:bc")
-    monkeypatch.setattr(watcher, "ROOT_MODE", "sometimes")
+    monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
+    monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
+    monkeypatch.setenv("ROOT_MODE", "sometimes")
     with pytest.raises(ValueError, match="ROOT_MODE"):
         watcher.validate_config()
 
 
 def test_validate_config_rejects_out_of_range_link_poll(watcher, monkeypatch):
-    monkeypatch.setattr(watcher, "ALLOW_INSECURE_TLS", True)
-    monkeypatch.setattr(watcher, "SONOS_BT", "12:34:56:78:9a:bc")
+    monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
+    monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
     monkeypatch.setenv("LINK_POLL", "5")
     with pytest.raises(ValueError, match="LINK_POLL"):
         watcher.validate_config()
@@ -257,7 +257,7 @@ class FakeProbe:
 
 
 def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(watcher, "ROOT_MODE", "auto")
+    monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: FakeProbe(1060.0))
     sim["start_cycle"] = False
     sim["script"] = [False] * 4 + [True]  # confirmed outage then return: no reboot
@@ -268,7 +268,7 @@ def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):  # noq
 
 
 def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(watcher, "ROOT_MODE", "auto")
+    monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: FakeProbe(40.0))  # uptime restarted
     sim["start_cycle"] = False
     sim["script"] = [False] * 4 + [True]
@@ -292,7 +292,7 @@ def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch):  # noq
             return self.available
 
     p = FlakyStartup()
-    monkeypatch.setattr(watcher, "ROOT_MODE", "auto")
+    monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
     monkeypatch.setattr(watcher, "spawn_q1_capture", lambda *a: None)
     sim["start_cycle"] = False
@@ -324,7 +324,7 @@ def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch):
             return 600.0
 
     p = FlakyUptime()
-    monkeypatch.setattr(watcher, "ROOT_MODE", "auto")
+    monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
     monkeypatch.setattr(watcher, "spawn_q1_capture", lambda *a: None)
     sim["start_cycle"] = False
@@ -357,7 +357,7 @@ def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
             return "unavailable" if self.n % 2 else "connected"
 
     p = FlapProbe()
-    monkeypatch.setattr(watcher, "ROOT_MODE", "auto")
+    monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
     monkeypatch.setattr(watcher, "sound_output",
                         lambda ws, n: "tv_speaker" if n <= 2 else "bt_soundbar")
@@ -405,7 +405,7 @@ def test_cli_q1_capture_failure_is_clean(watcher, monkeypatch, tmp_path, capsys)
             raise watcher.RootError("ssh_failed", "boom")
 
     monkeypatch.setattr(watcher, "RootProbe", HalfDeadProbe)
-    monkeypatch.setattr(watcher, "ROOT_MODE", "root")
+    monkeypatch.setenv("ROOT_MODE", "root")
     monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
     monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
     monkeypatch.setattr(sys, "argv", ["sonos-watcher.py", "--q1-capture", str(tmp_path / "x.json")])
@@ -439,12 +439,12 @@ def _link_reads(sim, watcher, monkeypatch, states, limit=4000.0):  # noqa: F811
             return state
 
     p = SeqProbe()
-    monkeypatch.setattr(watcher, "ROOT_MODE", "auto")
+    monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
     monkeypatch.setattr(watcher, "spawn_q1_capture", lambda *a: None)
     monkeypatch.setattr(watcher, "root_connect", lambda *a: None)
-    monkeypatch.setattr(watcher, "LINK_POLL_CALM", 300.0)
-    monkeypatch.setattr(watcher, "LINK_POLL_HOT", 30.0)
+    monkeypatch.setenv("LINK_POLL_CALM", "300")
+    monkeypatch.setenv("LINK_POLL_HOT", "30")
     sim["limit"] = limit
     sim["start_cycle"] = False
     # off/on cycle: without it the watcher observes tv_speaker and never reaches the
@@ -467,10 +467,11 @@ def test_hot_regime_polls_fast_while_transitions_continue(sim, watcher, monkeypa
 
 
 def test_validate_config_rejects_hot_above_calm(watcher, monkeypatch):
-    monkeypatch.setattr(watcher, "ALLOW_INSECURE_TLS", True)
-    monkeypatch.setattr(watcher, "SONOS_BT", "12:34:56:78:9a:bc")
-    monkeypatch.setenv("LINK_POLL_HOT", "500")  # above the 300 s calm cadence
-    with pytest.raises(ValueError, match="LINK_POLL_HOT"):
+    monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
+    monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
+    monkeypatch.setenv("LINK_POLL_CALM", "60")
+    monkeypatch.setenv("LINK_POLL_HOT", "100")  # in its own range, but above the calm cadence
+    with pytest.raises(ValueError, match="must not exceed"):
         watcher.validate_config()
 
 
