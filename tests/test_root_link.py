@@ -152,7 +152,8 @@ def test_dead_link_off_the_target_route_is_never_read(sim, watcher, monkeypatch,
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
     monkeypatch.setattr(watcher, "root_connect", lambda *a: None)
     monkeypatch.setattr(watcher, "spawn_q1_capture", lambda *a: None)
-    sim.update(out=output, connect_works=False, limit=2000.0, start_cycle=False,
+    # 4000 s: past the whole retry ladder, so tv_speaker ends in WATCH too
+    sim.update(out=output, connect_works=False, limit=4000.0, start_cycle=False,
                script=[False] * 4 + [True])
     sim["run"]()
     assert reads == []
