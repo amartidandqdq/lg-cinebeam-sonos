@@ -21,10 +21,8 @@ def test_output_change_during_luna_wait_prevents_enter(watcher, monkeypatch, dur
     assert pressed == []
 
 
-def test_latest_failed_attempt_replaces_old_success(watcher, monkeypatch, tmp_path):
-    log = tmp_path/'watcher.log'
-    log.write_text('attempt=1 method=luna evidence=BT_ROUTE_STABLE reason=identity_and_audio_unverified\n')
-    monkeypatch.setattr(watcher, 'LOG_FILE', log)
+def test_latest_failed_attempt_replaces_old_success(watcher, monkeypatch):
+    watcher.LOG_FILE.write_text('attempt=1 method=luna evidence=BT_ROUTE_STABLE reason=identity_and_audio_unverified\n')
     monkeypatch.setattr(watcher, 'sound_output', lambda *a: 'tv_speaker')
     def failure(*a):
         raise watcher.SessionError('private-value-must-not-appear')
@@ -32,14 +30,12 @@ def test_latest_failed_attempt_replaces_old_success(watcher, monkeypatch, tmp_pa
     result = watcher.connect_round(None, ['luna'])
     assert result.evidence == 'UNKNOWN'
     assert watcher.last_attempt()['reason'] == 'command_failed'
-    assert 'private-value' not in log.read_text()
+    assert 'private-value' not in watcher.LOG_FILE.read_text()
 
 
-def test_latest_root_attempt_is_reported(watcher, monkeypatch, tmp_path):
-    log = tmp_path/'watcher.log'
-    log.write_text('attempt=1 method=luna evidence=FAILED reason=output_rolled_back\n'
-                   'attempt=1 method=root evidence=BT_ROUTE_STABLE reason=identity_and_audio_unverified\n')
-    monkeypatch.setattr(watcher, 'LOG_FILE', log)
+def test_latest_root_attempt_is_reported(watcher):
+    watcher.LOG_FILE.write_text('attempt=1 method=luna evidence=FAILED reason=output_rolled_back\n'
+                                'attempt=1 method=root evidence=BT_ROUTE_STABLE reason=identity_and_audio_unverified\n')
     assert watcher.last_attempt() == {'attempt': '1', 'method': 'root', 'evidence': 'BT_ROUTE_STABLE',
                                       'reason': 'identity_and_audio_unverified'}
 
