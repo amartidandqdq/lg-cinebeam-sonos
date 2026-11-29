@@ -42,12 +42,12 @@ stateDiagram-v2
 | `WATCH` | Settled for this power-on (connected, other output respected, retries exhausted). Only an opt-in blip or drop recovery reopens it. | `blip_lost_bt`, `bt_route_dropped`, `power_off` |
 
 Data carried across phases: `luna_only` (no menu keys; false only between a real power-on and
-the next blip/drop recovery), `root_ok` (root transport available; places `root` first in the
-method ladder), `failed_rounds`/`next_try` (retry ladder), `had_miss` (a probe missed since the
+the next blip/drop recovery), `failed_rounds`/`next_try` (retry ladder), `had_miss` (a probe missed since the
 last read), `last_bt` (last read was the target route), `drop_reads`/`drops` (drop confirmation
 and per-power-on cap), `link_down` (WebSocket outage logged once), `link`/`link_reads`/
 `link_flag`/`link_episodes` (root link state, `bt_link_lost` confirmation and episode bookkeeping)
-and `q1_captures` (per-power-on evidence-capture cap).
+and `q1_captures` (per-power-on evidence-capture cap). Whether the root transport is up is not
+Recovery state: `main()` passes it to `methods(root_ok)`, which puts `root` first in the ladder.
 `reason=drop_cap_reached` in `WATCH` means the drop cap stopped recovery until the next power-on;
 `reason=bt_link_lost` means a root-confirmed dead link with the route still on target, and
 `reason=link_restored` its recovery.
@@ -80,7 +80,8 @@ clarifying behavior.
 ## Root link machine (root mode only, since 0.4.0)
 
 When `ROOT_MODE` selects the root transport and the SSH probe succeeds, the loop also reads
-the **real A2DP link** (`a2dp/getStatus`) on an adaptive cadence and feeds `Recovery.on_link()`:
+the **real A2DP link** (`a2dp/getStatus`) on an adaptive cadence (`LinkCadence`) and feeds
+`Recovery.on_link()`, which returns True when a Q1 evidence capture must start:
 
 - **Cadence:** hot (`LINK_POLL_HOT`, 30 s) for `LINK_HOT_WINDOW` (15 min) after any route or
   link transition, on WebSocket restore, and after the route settles; calm (`LINK_POLL_CALM`,
@@ -94,7 +95,8 @@ the **real A2DP link** (`a2dp/getStatus`) on an adaptive cadence and feeds `Reco
   `bt_route_dropped`, which is faster in a normal drop since the route falls back at once).
 - **Capture cap:** one Q1 battery per episode, at most `Q1_MAX_CAPTURES` (5) per power-on,
   filed under `~/sonos-watcher/q1-captures/` with the MTK snoop HCI trace offloaded next to it.
-- **Probe lifecycle:** re-probed at startup and at every power-on (plus a second chance after
+- **Probe lifecycle:** re-probed at startup and at every power-on by `power_on_warmup()`, where
+  a continuing `/proc/uptime` means a network outage and skips the warmup (plus a second chance after
   the warmup — sshd can be slow at boot); a failure degrades to the SSAP-only version and is
   retried at the next power-on, never fatally.
 - **Snoop:** re-armed on every root gain (`/tmp` is tmpfs and is wiped at projector reboot);
