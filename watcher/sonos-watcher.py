@@ -299,7 +299,6 @@ class Recovery:
         self.reason = "service_start"
         self.since = datetime.now().isoformat(timespec="seconds")
         self.luna_only = True   # no menu keys: startup, blip/drop recovery (only a real power-on allows them)
-        self.root_ok = False    # transport root disponible : methods() placera "root" en tête
         self.failed_rounds = 0
         self.next_try = 0.0     # monotonic : pas de reprise avant cet instant
         self.had_miss = False   # une sonde a rate depuis la derniere lecture de la sortie
@@ -404,9 +403,21 @@ class Recovery:
 
     def on_link(self, state):
         """Enregistre un etat du lien A2DP lu par le root (appele en WATCH sur route cible).
-        Etape 1 : rendre la panne visible (route TARGET + lien mort, le cas du 2026-11-09 19:52) ;
-        aucune reprise ici, l'ecriture est l'etape 3. 'unavailable' (106) est ambigu
-        (reset bluetooth2, desappairage, adresse changee) : discrimination requise, pas d'action."""
+        True quand cette lecture ouvre un episode down/unavailable dont la batterie Q1 doit capturer
+        l'evidence tout de suite : l'etat est ephemere (le lien se retablit seul). Une capture par
+        episode, au plus Q1_MAX_CAPTURES par allumage, tous episodes confondus."""
+        was_flagged = self.link_flag
+        self._track_link(state)
+        if (self.link_flag and not was_flagged and state in ("down", "unavailable")
+                and self.q1_captures < Q1_MAX_CAPTURES):
+            self.q1_captures += 1
+            return True
+        return False
+
+    def _track_link(self, state):
+        """Etape 1 : rendre la panne visible (route TARGET + lien mort, le cas du 2026-11-09 19:52) ;
+        aucune reprise ici. 'unavailable' (106) est ambigu (reset bluetooth2, desappairage, adresse
+        changee) : discrimination requise, pas d'action."""
         previous, self.link = self.link, state
         if state in ("connected", "connecting"):
             self.link_reads = 0
@@ -437,8 +448,8 @@ class Recovery:
             self.reason = "bt_link_lost"
             log(f"route BT affichee mais lien A2DP mort — panne visible (root, episode {self.link_episodes})")
 
-    def methods(self):
-        return methods_for(self.failed_rounds, self.luna_only, self.root_ok)
+    def methods(self, root_ok):
+        return methods_for(self.failed_rounds, self.luna_only, root_ok)
 
     def on_round(self, result, now):
         if result.route_stable:
@@ -1204,6 +1215,65 @@ def diagnose():
     return result
 
 
+def log_root(probe, when=""):
+    if probe.available:
+        log(f"root actif{when} (uptime {probe.last_uptime:.0f} s) — lien A2DP lisible")
+    else:
+        log(f"root indisponible ({probe.reason_detail}) — lectures SSAP seules, re-evaluation au prochain allumage")
+
+
+def power_on_warmup(probe):
+    """Seconds to wait after a power-on. With root, /proc/uptime tells a reboot (warmup kept) from a
+    network outage (uptime continues: same boot, warmup skipped)."""
+    if probe is None:
+        log(f"projecteur detecte — warmup {WARMUP} s...")
+        return WARMUP
+    previous = probe.last_uptime  # reference d'avant la coupure, avant toute re-probe
+    if not probe.available and not probe.probe():
+        log_root(probe)
+        log(f"projecteur detecte — warmup {WARMUP} s...")
+        return WARMUP
+    try:
+        current = probe.uptime()
+    except RootError as exc:
+        probe.lost(exc)
+        log(f"root perdu ({exc}) — re-evaluation au prochain allumage")
+        log(f"projecteur detecte — warmup {WARMUP} s...")
+        return WARMUP
+    if previous is not None and current >= previous:
+        log(f"uptime continu ({current:.0f} s) — coupure reseau sans reboot, warmup saute")
+        return 0.0
+    log(f"projecteur detecte — warmup {WARMUP} s (uptime {current:.0f} s)")
+    return WARMUP
+
+
+class LinkCadence:
+    """When the root transport reads the A2DP link next: hot (LINK_POLL_HOT) during LINK_HOT_WINDOW
+    after any route or link transition, calm (LINK_POLL_CALM) when stable; never one SSH per loop turn."""
+
+    def __init__(self):
+        self.next_read = 0.0
+        self.hot_until = 0.0
+        self.route = None
+
+    def transition(self, now):
+        self.hot_until = now + LINK_HOT_WINDOW
+
+    def route_read(self, kind, now):
+        if kind != self.route:
+            self.route = kind
+            self.transition(now)
+
+    def take(self, now, delay=None):
+        """True when a read is due now; then schedules the next one after `delay`, or hot/calm."""
+        if now < self.next_read:
+            return False
+        if delay is None:
+            delay = LINK_POLL_HOT if now < self.hot_until else LINK_POLL_CALM
+        self.next_read = now + delay
+        return True
+
+
 def main():
     try:
         validate_config()
@@ -1223,18 +1293,14 @@ def main():
     probe = root_probe()
     if probe is not None:
         # Detection bornee (2 s) ; jamais d'exit : le projecteur coupe son Wi-Fi en veille, un
-        # demarrage sans SSH est normal. Re-evaluation a chaque allumage (root et auto).
-        if probe.probe():
-            log(f"root actif (uptime {probe.last_uptime:.0f} s) — lien A2DP lisible")
-        else:
-            log(f"root indisponible ({probe.reason_detail}) — lectures SSAP seules, re-evaluation au prochain allumage")
+        # demarrage sans SSH est normal.
+        probe.probe()
+        log_root(probe)
 
     tracker = PowerTracker()
     recovery = Recovery()
+    cadence = LinkCadence()
     saved = None
-    next_link_read = 0.0
-    hot_until = 0.0        # regime chaud (LINK_POLL_HOT) jusqu'a cet instant, puis calme
-    last_route_kind = None
 
     def publish():  # state.json for --diagnose, rewritten only when the snapshot changes
         nonlocal saved
@@ -1245,6 +1311,9 @@ def main():
             save_state(state)
             saved = state
 
+    def root_up():
+        return probe is not None and probe.available
+
     while True:
         publish()
         event = tracker.update(reachable())
@@ -1252,37 +1321,12 @@ def main():
             log("projecteur eteint — surveillance du reseau...")
             recovery.power_off()
         elif event == "on":
-            warm = WARMUP
-            if probe is not None:
-                previous = probe.last_uptime  # reference d'avant la coupure, avant toute re-probe
-                if not probe.available:
-                    probe.probe()  # re-evaluation a chaque allumage (root et auto), jamais definitive
-                if probe.available:
-                    # Etape 2 : l'uptime tranche blip vs reboot ; uptime qui continue = meme boot.
-                    try:
-                        current = probe.uptime()
-                    except RootError as exc:
-                        probe.lost(exc)
-                        log(f"root perdu ({exc}) — re-evaluation au prochain allumage")
-                        log(f"projecteur detecte — warmup {WARMUP} s...")
-                    else:
-                        if previous is not None and current >= previous:
-                            warm = 0.0
-                            log(f"uptime continu ({current:.0f} s) — coupure reseau sans reboot, warmup saute")
-                        else:
-                            log(f"projecteur detecte — warmup {WARMUP} s (uptime {current:.0f} s)")
-                else:
-                    log(f"root indisponible ({probe.reason_detail}) — lectures SSAP seules, "
-                        f"re-evaluation au prochain allumage")
-                    log(f"projecteur detecte — warmup {WARMUP} s...")
-            else:
-                log(f"projecteur detecte — warmup {WARMUP} s...")
+            warm = power_on_warmup(probe)
             recovery.power_on()
             publish()
             time.sleep(warm)
             if probe is not None and not probe.available and warm and probe.probe():
-                # Seconde chance apres le warmup : sshd est parfois lent au boot du projecteur.
-                log(f"root actif apres warmup (uptime {probe.last_uptime:.0f} s) — lien A2DP lisible")
+                log_root(probe, " apres warmup")  # sshd est parfois lent au boot du projecteur
         if PAUSE_FILE.exists():
             time.sleep(POLL)
             continue
@@ -1297,7 +1341,6 @@ def main():
             time.sleep(POLL)
             continue
 
-        # --- tenter une session ---
         ws = None
         try:
             ws = open_ws()
@@ -1306,10 +1349,9 @@ def main():
             close(ws)
             if recovery.session_failed():
                 log(f"WS indisponible ({e.__class__.__name__}) — nouvelles tentatives toutes les {SCAN}s")
-            if probe is not None and probe.available and time.monotonic() >= next_link_read:
+            if root_up() and cadence.take(time.monotonic(), LINK_POLL):
                 # Le root garde la visibilite pendant une panne SSAP : lecture seule, aucune
                 # action possible sans session (popup, route, ecriture restent SSAP).
-                next_link_read = time.monotonic() + LINK_POLL
                 try:
                     recovery.link = probe.link_status()
                     log(f"WS tombe — lien A2DP (root): {recovery.link}")
@@ -1320,8 +1362,8 @@ def main():
             continue
         if recovery.session_restored():
             log("WS retabli")
-            hot_until = time.monotonic() + LINK_HOT_WINDOW
-            next_link_read = time.monotonic()
+            cadence.transition(time.monotonic())
+            cadence.next_read = time.monotonic()
 
         try:
             out = sound_output(ws)
@@ -1332,38 +1374,23 @@ def main():
             continue
 
         route_kind = classify_output(out)
-        if route_kind != last_route_kind:
-            # Transition de route (retour du BT cible, changement manuel...) : regime chaud.
-            hot_until = time.monotonic() + LINK_HOT_WINDOW
-            last_route_kind = route_kind
+        cadence.route_read(route_kind, time.monotonic())
         if recovery.on_reading(out):
-            recovery.root_ok = bool(probe is not None and probe.available)
-            result = connect_round(ws, recovery.methods(), probe)
+            result = connect_round(ws, recovery.methods(root_up()), probe)
             recovery.on_round(result, time.monotonic())
-        elif (probe is not None and probe.available and recovery.phase is Phase.WATCH
-              and route_kind == "TARGET" and time.monotonic() >= next_link_read):
-            # Cadence adaptee : chaud (30 s) pendant LINK_HOT_WINDOW apres une transition,
-            # calme (300 s) quand le lien est stable — et jamais un ssh par tour de boucle.
-            next_link_read = time.monotonic() + (LINK_POLL_HOT if time.monotonic() < hot_until
-                                                 else LINK_POLL_CALM)
+        elif (root_up() and recovery.phase is Phase.WATCH and route_kind == "TARGET"
+              and cadence.take(time.monotonic())):
             try:
                 state = probe.link_status()
             except RootError as exc:
                 probe.lost(exc)
                 log(f"lecture lien root impossible ({exc}) — re-evaluation au prochain allumage")
             else:
-                was_flagged = recovery.link_flag
-                previous_link = recovery.link
-                recovery.on_link(state)
-                if state != previous_link:
-                    hot_until = time.monotonic() + LINK_HOT_WINDOW
-                if (recovery.link_flag and not was_flagged and state in ("down", "unavailable")
-                        and recovery.q1_captures < Q1_MAX_CAPTURES):
-                    # L'etat 106/down est ephemere (le lien se retablit seul) : la batterie Q1
-                    # doit capturer l'evidence a l'instant exact de l'episode. Lecture seule,
-                    # plafonnee tous episodes confondus (down comme unavailable).
-                    recovery.q1_captures += 1
+                previous = recovery.link
+                if recovery.on_link(state):
                     spawn_q1_capture(state)
+                if state != previous:
+                    cadence.transition(time.monotonic())
         close(ws)
         time.sleep(POLL)
 

@@ -57,7 +57,7 @@ def test_confirmed_drop_reopens_recovery_luna_only(watcher, rec, monkeypatch):
     assert rec.on_reading("tv_speaker") is False  # first read only suspects a drop
     assert rec.on_reading("tv_speaker") is True
     assert (rec.phase, rec.reason, rec.luna_only, rec.drops) == (watcher.Phase.RECOVER, "bt_route_dropped", True, 1)
-    assert rec.methods() == ["luna", "luna"]
+    assert rec.methods(False) == ["luna", "luna"]
 
 
 def test_transitions_are_logged_once_per_change(watcher, rec):
