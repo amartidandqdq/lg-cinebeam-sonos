@@ -1115,8 +1115,6 @@ def connect_round(ws, methods, probe=None):
         if out != TARGET:
             try:
                 if how == "root":
-                    if probe is None:
-                        raise SessionError("root_transport_missing")
                     root_connect(probe, ws)
                 elif how == "luna":
                     luna_connect(ws)
@@ -1226,19 +1224,18 @@ def log_root(probe, when=""):
 def power_on_warmup(probe):
     """Seconds to wait after a power-on. With root, /proc/uptime tells a reboot (warmup kept) from a
     network outage (uptime continues: same boot, warmup skipped)."""
-    if probe is None:
-        log(f"projecteur detecte — warmup {WARMUP} s...")
-        return WARMUP
-    previous = probe.last_uptime  # reference d'avant la coupure, avant toute re-probe
-    if not probe.available and not probe.probe():
-        log_root(probe)
-        log(f"projecteur detecte — warmup {WARMUP} s...")
-        return WARMUP
-    try:
-        current = probe.uptime()
-    except RootError as exc:
-        probe.lost(exc)
-        log(f"root perdu ({exc}) — re-evaluation au prochain allumage")
+    previous = current = None
+    if probe is not None:
+        previous = probe.last_uptime  # reference d'avant la coupure, avant toute re-probe
+        if probe.available or probe.probe():
+            try:
+                current = probe.uptime()
+            except RootError as exc:
+                probe.lost(exc)
+                log(f"root perdu ({exc}) — re-evaluation au prochain allumage")
+        else:
+            log_root(probe)
+    if current is None:
         log(f"projecteur detecte — warmup {WARMUP} s...")
         return WARMUP
     if previous is not None and current >= previous:
@@ -1276,11 +1273,7 @@ class LinkCadence:
 
 
 def main():
-    try:
-        validate_config()
-    except ValueError as e:
-        log(f"FATAL: {e}")
-        sys.exit(2)
+    """The service loop; cli() has validated the configuration."""
     log(f"=== watcher demarre (cible {TARGET} sur {HOST}) ===")
     if not CK_FILE.exists():
         log(f"FATAL: {CK_FILE} absent — lancer tools/pair.py")

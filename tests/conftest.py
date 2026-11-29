@@ -104,6 +104,7 @@ def sim(watcher, monkeypatch):
         if st["start_cycle"]:
             st["script"] = [False] * 4 + st["script"]
         with pytest.raises(Stop):
+            watcher.validate_config()
             watcher.main()
         return st["calls"]
 
