@@ -21,6 +21,7 @@ Environment: LG_HOST, SONOS_BT, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS (as the watcher).
 import argparse
 import importlib.util
 import json
+import os
 import pathlib
 import sys
 
@@ -42,9 +43,18 @@ def main():
     parser.add_argument("--bt", default=None, help="default: SONOS_BT env")
     args = parser.parse_args()
 
+    # The flags override the environment, then pass the service's own validation.
+    if args.host:
+        os.environ["LG_HOST"] = args.host
+    if args.bt:
+        os.environ["SONOS_BT"] = args.bt
     watcher = load_watcher()
-    watcher.validate_config()  # same env contract as the service; exits with a clean error
-    probe = watcher.RootProbe(args.host or watcher.HOST, watcher.ROOT_SSH_KEY, watcher.ROOT_KNOWN_HOSTS)
+    try:
+        watcher.validate_config()
+    except ValueError as exc:
+        print(json.dumps({"error": "config_invalid", "detail": str(exc)}), file=sys.stderr)
+        return 2
+    probe = watcher.RootProbe(watcher.HOST, watcher.ROOT_SSH_KEY, watcher.ROOT_KNOWN_HOSTS)
     if not probe.probe():
         print(json.dumps({"error": "root_unavailable", "detail": probe.reason_detail}), file=sys.stderr)
         return 2
