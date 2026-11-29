@@ -565,7 +565,13 @@ def open_ws():
 
 
 def register(ws, key, timeout=8):
-    ws.send(json.dumps({"type": "register", "id": "r", "payload": {"client-key": key}}))
+    if handshake(ws, {"client-key": key}, timeout) != key:
+        raise SessionError("registration_invalid")
+
+
+def handshake(ws, payload, timeout):
+    """SSAP register; returns the client-key the projector grants (pairing and every session)."""
+    ws.send(json.dumps({"type": "register", "id": "r", "payload": payload}))
     deadline = time.monotonic() + timeout
     for _ in range(64):
         remaining = deadline - time.monotonic()
@@ -579,9 +585,9 @@ def register(ws, key, timeout=8):
                 raise SessionError("registration_refused")
             if message.get("type") == "registered":
                 received = message.get("payload", {}).get("client-key")
-                if not isinstance(received, str) or not received or received != key:
+                if not isinstance(received, str) or not received:
                     raise SessionError("registration_invalid")
-                return
+                return received
         except (TypeError, ValueError, TimeoutError, OSError) as exc:
             raise SessionError("registration_invalid_or_timeout") from exc
     raise SessionError("registration_timeout")

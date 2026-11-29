@@ -45,3 +45,37 @@ def test_pairing_applies_the_environment_tls_policy_before_connecting(tmp_path, 
         monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=error):
         pair.pair('192.0.2.2', tmp_path/'client-key.txt')
+
+
+@pytest.mark.parametrize('replies,saved', [
+    (['{"type":"response","payload":{"pairingType":"PROMPT"}}',
+      '{"type":"registered","payload":{"client-key":"granted"}}'], 'granted'),
+    (['[]'], None),
+    (['not json'], None),
+])
+def test_new_pairing_saves_only_a_granted_key(tmp_path, monkeypatch, replies, saved):
+    source = pathlib.Path(__file__).resolve().parents[1]/'tools/pair.py'
+    spec = importlib.util.spec_from_file_location('pair_tool', source)
+    pair = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pair)
+    core = pair.load_watcher()
+    class Socket:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def send(self, content):
+            pass
+        def recv(self, timeout):
+            return replies.pop(0)
+    monkeypatch.setattr(core, 'open_ws', Socket)
+    monkeypatch.setattr(pair, 'load_watcher', lambda: core)
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    key = tmp_path/'client-key.txt'
+    if saved:
+        pair.pair('192.0.2.2', key)
+        assert key.read_text() == saved
+    else:
+        with pytest.raises(core.SessionError):
+            pair.pair('192.0.2.2', key)
+        assert not key.exists()
