@@ -34,8 +34,7 @@ def load_watcher():
 
 def pair(host, key_file, permissions=None):
     core = load_watcher()
-    core.validate_config(core.TLS_SETTINGS)
-    core.HOST = host
+    core.validate_config(("LG_HOST",) + core.TLS_SETTINGS, {"LG_HOST": host})
     core.CK_FILE = key_file
     with core.open_ws() as ws:
         if key_file.exists():

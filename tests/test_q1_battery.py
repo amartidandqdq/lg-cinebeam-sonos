@@ -16,7 +16,7 @@ def battery(watcher, monkeypatch):
     monkeypatch.setattr(module, 'load_watcher', lambda: watcher)
     monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
     monkeypatch.setenv('SONOS_BT', '12:34:56:78:9a:bc')
-    monkeypatch.setenv('LG_HOST', '192.0.2.1')  # the tool writes the flags into the environment
+    monkeypatch.setenv('LG_HOST', '192.0.2.1')  # --host must win over it
     asked = []
 
     class Probe(watcher.RootProbe):

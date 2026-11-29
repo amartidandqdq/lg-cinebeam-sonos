@@ -25,7 +25,7 @@ def test_existing_pair_key_is_never_replaced_on_refusal(pair, tmp_path, monkeypa
     class Core:
         SessionError = RuntimeError
         TLS_SETTINGS = ()
-        def validate_config(self, names):
+        def validate_config(self, names, overrides):
             pass
         def open_ws(self):
             return Socket()
@@ -46,6 +46,14 @@ def test_pairing_applies_the_environment_tls_policy_before_connecting(pair, tmp_
         monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=error):
         pair.pair('192.0.2.2', tmp_path/'client-key.txt')
+
+
+def test_pairing_host_follows_the_lg_host_rules(pair, tmp_path, monkeypatch):
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    key = tmp_path/'client-key.txt'
+    with pytest.raises(ValueError, match='^LG_HOST'):
+        pair.pair('https://x/a', key)
+    assert not key.exists()
 
 
 @pytest.mark.parametrize('replies,saved', [

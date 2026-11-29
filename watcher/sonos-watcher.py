@@ -180,12 +180,14 @@ CHECKS = ((TLS_SETTINGS, _check_tls), (("MENU_FALLBACK", "MENU_PROFILE"), _check
 REQUIRED = ("SONOS_BT",)  # no usable default: validated as if set to ""
 
 
-def validate_config(names=tuple(SETTINGS)):
-    """Read the named settings from the environment (default: all), validate, then apply them."""
+def validate_config(names=tuple(SETTINGS), overrides=None):
+    """Read the named settings (default: all) from `overrides` (env name -> text, e.g. a tool's
+    command-line flags) or else the environment, validate, then apply them."""
     values = {}
+    source = {**os.environ, **(overrides or {})}
     for name in names:
         attr, parse = SETTINGS[name]
-        text = os.environ.get(name, "" if name in REQUIRED else None)
+        text = source.get(name, "" if name in REQUIRED else None)
         try:
             values[attr] = DEFAULTS[name] if text is None else parse(text)
         except ValueError as exc:
