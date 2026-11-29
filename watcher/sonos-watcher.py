@@ -663,6 +663,11 @@ A2DP_STATUS = f"{BT2}/a2dp/getStatus"
 SNOOP_LOG = "/tmp/btsnoop.cfa"  # tmpfs du projecteur ; la pile MTK ecrit <SNOOP_LOG>_MTK* (rotation)
 
 
+def connect_accepted(reply):
+    """a2dp/connect reply that is not a failure: 131 = Already connected, a no-op."""
+    return bool(reply.get("returnValue")) or reply.get("errorCode") == 131
+
+
 class RootProbe:
     """Transport root par SSH. -tt obligatoire : sans PTY, luna-send renvoie rc=0 sans
     aucune sortie — mecanisme intrinseque au PTY, verifie le 2026-11-09 (4 bras : -T direct,
@@ -790,12 +795,16 @@ class RootProbe:
         except (OSError, subprocess.TimeoutExpired):
             pass  # the JSON capture stays the primary evidence
 
-    def connect_bt(self, t=15):
+    def connect_reply(self, t=15):
         """a2dp/connect direct (valide le 2026-11-09 : lien etabli en ~3 s, sans popup
-        bloquant). 131 = Already connected : no-op, pas un echec ; la relecture de route
-        reste a la charge de l'appelant (connected ne prouve pas le routage)."""
-        reply = self.luna(A2DP_CONNECT, {"address": SONOS_BT}, t=t)
-        if reply.get("returnValue") or reply.get("errorCode") == 131:
+        bloquant); the raw reply, judged by connect_accepted()."""
+        return self.luna(A2DP_CONNECT, {"address": SONOS_BT}, t=t)
+
+    def connect_bt(self, t=15):
+        """connect_reply() that raises when the projector refused; the route re-read stays with
+        the caller (connected ne prouve pas le routage)."""
+        reply = self.connect_reply(t)
+        if connect_accepted(reply):
             return reply
         raise RootError("a2dp_connect_failed", f"errorCode {reply.get('errorCode')}")
 

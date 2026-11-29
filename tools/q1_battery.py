@@ -64,11 +64,11 @@ def main():
         if report["replies"]["a2dp_getStatus"].get("returnValue"):
             report["repair"] = "skipped: link is already up"
         else:
-            connect = probe.luna(watcher.A2DP_CONNECT, {"address": watcher.SONOS_BT}, t=15)
+            connect = probe.connect_reply()
             report["repair"] = {"connect": watcher.q1_masked({"connect": connect})["connect"],
                                 "link_after": probe.link_status(),
                                 "note": ("131 already connected or returnValue true: check link_after"
-                                         if connect.get("returnValue") or connect.get("errorCode") == 131
+                                         if watcher.connect_accepted(connect)
                                          else "connect refused or failed; link_after recorded as evidence")}
     print(json.dumps(report, indent=1, sort_keys=True))
     return 0

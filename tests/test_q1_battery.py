@@ -50,3 +50,28 @@ def test_invalid_flag_is_a_clean_error(battery, monkeypatch, capsys):
     assert module.main() == 2
     assert 'Traceback' not in capsys.readouterr().err
     assert asked == []
+
+
+def test_repair_counts_already_connected_as_accepted(battery, watcher, monkeypatch, capsys):
+    module, asked = battery
+
+    class DeadLinkProbe(watcher.RootProbe):
+        def probe(self):
+            return True
+
+        def uptime(self):
+            return 500.0
+
+        def luna(self, uri, payload=None, t=6):
+            asked.append(uri)
+            if uri == watcher.A2DP_CONNECT:
+                return {'returnValue': False, 'errorCode': 131}
+            return {'returnValue': False, 'errorCode': 106}
+
+    monkeypatch.setattr(watcher, 'RootProbe', DeadLinkProbe)
+    monkeypatch.setattr(sys, 'argv', ['q1_battery.py', '--repair'])
+    assert module.main() == 0
+    repair = json.loads(capsys.readouterr().out)['repair']
+    assert repair['note'].startswith('131 already connected')
+    assert repair['link_after'] == 'unavailable'
+    assert watcher.A2DP_CONNECT in asked
