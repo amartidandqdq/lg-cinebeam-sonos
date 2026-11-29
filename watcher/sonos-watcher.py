@@ -678,7 +678,6 @@ class RootProbe:
         self.reason = "not_probed"
         self.reason_detail = ""  # str(RootError) du dernier echec : reason + queue de stderr
         self.last_uptime = None  # dernier echantillon ; sert de reference pour blip vs reboot
-        self.link_detail = {}
         self.snoop_armed = False  # snoop MTK (re)arme : /tmp se vide au reboot du projecteur
 
     @staticmethod
@@ -762,18 +761,20 @@ class RootProbe:
         self.last_uptime = value
         return value
 
-    def link_status(self):
-        """connected / connecting / down / unavailable / unknown. Un lien coupe mais appaire
-        devrait repondre connected:false ; 106 signale plutot un reset bluetooth2, un
-        desappairage ou une adresse changee — d'ou 'unavailable', distinct de 'down'."""
+    def link_report(self):
+        """{"state": connected / connecting / down / unavailable / unknown, plus the reply fields behind it}.
+        Un lien coupe mais appaire devrait repondre connected:false ; 106 signale plutot un reset
+        bluetooth2, un desappairage ou une adresse changee — d'ou 'unavailable', distinct de 'down'."""
         reply = self.luna(A2DP_STATUS, {"address": SONOS_BT})
         if not reply.get("returnValue"):
             code = reply.get("errorCode")
-            self.link_detail = {"errorCode": code}
-            return "unavailable" if code == 106 else "unknown"
+            return {"state": "unavailable" if code == 106 else "unknown", "errorCode": code}
         connected, connecting = bool(reply.get("connected")), bool(reply.get("connecting"))
-        self.link_detail = {k: reply.get(k) for k in ("connected", "connecting", "playing")}
-        return "connected" if connected else ("connecting" if connecting else "down")
+        return {"state": "connected" if connected else ("connecting" if connecting else "down"),
+                **{k: reply.get(k) for k in ("connected", "connecting", "playing")}}
+
+    def link_status(self):
+        return self.link_report()["state"]
 
     def arm_snoop(self):
         """Re-arme le snoop HCI de la pile MTK vers /tmp (tmpfs : zero flash, perdu au
@@ -1182,7 +1183,7 @@ def root_diagnose():
             "ssh": probe.reason_detail or probe.reason}
     if info["available"]:
         try:
-            info["link"] = dict(state=probe.link_status(), **probe.link_detail)
+            info["link"] = probe.link_report()
             info["luna"] = "ok"
         except RootError as exc:
             info["luna"] = exc.reason

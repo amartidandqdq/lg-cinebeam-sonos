@@ -32,9 +32,8 @@ def fake_probe(watcher):
         def uptime(self):
             return self._next
 
-        def link_status(self):
-            self.link_detail = {"connected": True}
-            return "connected"
+        def link_report(self):
+            return {"state": "connected", "connected": True}
 
         def _run(self, remote, timeout):
             raise watcher.RootError("ssh_failed")
@@ -113,6 +112,7 @@ def test_link_status_mapping(probe, monkeypatch):
     for line, expected in cases:
         monkeypatch.setattr(probe, "_run", lambda remote, timeout, _line=line: _line)
         assert probe.link_status() == expected, line
+    assert probe.link_report() == {"state": "unknown", "errorCode": 105}  # --diagnose shows the code
 
 
 # --- Recovery.on_link: make the 19:52 case visible, act later (step 3) ---
@@ -344,10 +344,9 @@ def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch, 
             super().__init__(500.0)
             self.n = 0
 
-        def link_status(self):
+        def link_report(self):
             self.n += 1
-            self.link_detail = {}
-            return "unavailable" if self.n % 2 else "connected"
+            return {"state": "unavailable" if self.n % 2 else "connected"}
 
     p = FlapProbe()
     monkeypatch.setenv("ROOT_MODE", "auto")
@@ -443,12 +442,11 @@ def _link_reads(sim, watcher, monkeypatch, fake_probe, states, limit=4000.0):
             super().__init__(500.0)
             self.n = 0
 
-        def link_status(self):
+        def link_report(self):
             state = states[min(self.n, len(states) - 1)]
             self.n += 1
-            self.link_detail = {}
             reads.append(state)
-            return state
+            return {"state": state}
 
     p = SeqProbe()
     monkeypatch.setenv("ROOT_MODE", "auto")
