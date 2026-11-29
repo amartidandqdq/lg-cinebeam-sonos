@@ -14,9 +14,13 @@
   private directory.
 - Fix: `tools/q1_battery.py --bt` was ignored (the battery always used `SONOS_BT`) and `--host`
   skipped validation; both flags now go through the watcher's validation, errors exit 2 cleanly.
+- Fix: `pair.py <host>` used the host without the `LG_HOST` checks (a URL reached the
+  connection); it is now validated like `LG_HOST` and an invalid host exits 2 before connecting.
 - Refactor, same behaviour and same log lines: one settings table, one "may audio change"
   check, `RootProbe` owns its failures and SSH options, `main()` delegates warmup, link cadence,
-  link state and Q1 decisions, one a2dp/connect acceptance rule (shared with `q1_battery.py`), `pair.py` shares the watcher's registration, debug tools share `lgctl`.
+  link state and Q1 decisions, one a2dp/connect acceptance rule (shared with `q1_battery.py`), one root-probe constructor
+  (`--q1-capture` and `q1_battery.py` share the probe-or-fail step; `--q1-capture` with root
+  down now reports `RootError` instead of `SessionError`, same exit 2), `pair.py` shares the watcher's registration, debug tools share `lgctl`.
 
 ## 0.5.1 — 2026-11-09
 - Fix (user-reported): the connect popup does not dismiss by itself — the root path now runs
