@@ -55,7 +55,7 @@ def main():
         print(json.dumps({"error": exc.reason, "detail": exc.detail}), file=sys.stderr)
         return 2
 
-    report = watcher.q1_report(probe, watcher.SONOS_BT)
+    report = watcher.q1_report(probe)
     if args.repair:
         if report["replies"]["a2dp_getStatus"].get("returnValue"):
             report["repair"] = "skipped: link is already up"

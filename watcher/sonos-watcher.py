@@ -826,22 +826,22 @@ class RootProbe:
                          {"output": output}, t=t)
 
 
-def q1_battery(probe, bt):
+def q1_battery(probe):
     """Batterie Q1 en lecture seule : face a un 106, distingue un lien coupe mais appaire
     (reparable par a2dp/connect) d'un reset de l'adaptateur ou d'un desappairage (permanent)."""
     return {
         "uptime": probe.uptime(),
-        "a2dp_getStatus": probe.luna(A2DP_STATUS, {"address": bt}),
+        "a2dp_getStatus": probe.luna(A2DP_STATUS, {"address": SONOS_BT}),
         "adapter_getStatus": probe.luna(f"{BT2}/adapter/getStatus"),
-        "getLinkKey": probe.luna(f"{BT2}/device/internal/getLinkKey", {"address": bt}),
-        "avrcp_getStatus": probe.luna(f"{BT2}/avrcp/getStatus", {"address": bt}),
+        "getLinkKey": probe.luna(f"{BT2}/device/internal/getLinkKey", {"address": SONOS_BT}),
+        "avrcp_getStatus": probe.luna(f"{BT2}/avrcp/getStatus", {"address": SONOS_BT}),
     }
 
 
-def q1_report(probe, bt):
+def q1_report(probe):
     """The Q1 battery with its verdict, key material masked: what is filed and printed."""
-    replies = q1_battery(probe, bt)
-    return {"bt": bt, "verdict": q1_verdict(replies), "replies": q1_masked(replies)}
+    replies = q1_battery(probe)
+    return {"bt": SONOS_BT, "verdict": q1_verdict(replies), "replies": q1_masked(replies)}
 
 
 def q1_masked(replies):
@@ -1434,7 +1434,7 @@ def q1_capture(path):
     """--q1-capture: the read-only Q1 battery filed as JSON evidence, the snoop trace next to it."""
     path = pathlib.Path(path)
     probe = ready_root_probe()
-    path.write_text(json.dumps(q1_report(probe, SONOS_BT), indent=1, sort_keys=True), encoding="utf-8")
+    path.write_text(json.dumps(q1_report(probe), indent=1, sort_keys=True), encoding="utf-8")
     probe.fetch_snoop(path.parent)
 
 
