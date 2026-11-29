@@ -57,8 +57,10 @@ def test_every_request_gets_its_own_id_so_a_late_reply_is_never_taken_for_a_newe
 def test_call_bounds_unrelated_messages(watcher, monkeypatch):
     clock = iter([0, 1, 3, 6])
     monkeypatch.setattr(watcher.time, 'monotonic', lambda: next(clock))
+    ws = WS([{'id': 'other'}] * 10)
     with pytest.raises(watcher.SessionError, match='timeout'):
-        watcher.call(WS([{'id': 'other'}] * 10), 1, 'ssap://audio/getStatus', t=5)
+        watcher.call(ws, 'ssap://audio/getStatus', t=5)
+    assert [m['uri'] for m in ws.sent] == ['ssap://audio/getStatus']
 
 
 @pytest.mark.parametrize('url', ['https://outside.invalid/a', 'file:///etc/passwd',

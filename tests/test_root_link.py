@@ -491,7 +491,6 @@ def test_methods_root_first_when_available(watcher, monkeypatch):
     assert watcher.methods_for(0, True, True) == ["root", "luna"]
     assert watcher.methods_for(0, True, False) == ["luna", "luna"]
     monkeypatch.setattr(watcher, "MENU_FALLBACK", True)
-    monkeypatch.setattr(watcher, "MENU_PROFILE", "hu710qke-webos24")
     assert watcher.methods_for(0, False, True) == ["root", "luna", "menu"]
     assert watcher.methods_for(0, False, False) == ["luna", "luna", "menu"]
 
