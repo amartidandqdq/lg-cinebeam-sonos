@@ -1051,8 +1051,6 @@ def popup_state(ws):
 
 
 def press(ws, key):
-    if PAUSE_FILE.exists():
-        return
     with pointer(ws) as sp:
         if allowed_output(ws):
             send_button(sp, key)
@@ -1090,7 +1088,7 @@ def observe_route(ws):
     out = None
     for sample in range(3):
         if sample:
-            time.sleep(max(10, STABILITY_SECONDS) / 2)
+            time.sleep(STABILITY_SECONDS / 2)
         try:
             out = sound_output(ws)
         except Exception:
