@@ -649,6 +649,12 @@ class RootError(RuntimeError):
         self.reason = reason
 
 
+BT2 = "luna://com.webos.service.bluetooth2"
+A2DP_CONNECT = f"{BT2}/a2dp/connect"
+A2DP_STATUS = f"{BT2}/a2dp/getStatus"
+SNOOP_LOG = "/tmp/btsnoop.cfa"  # tmpfs du projecteur ; la pile MTK ecrit <SNOOP_LOG>_MTK* (rotation)
+
+
 class RootProbe:
     """Transport root par SSH. -tt obligatoire : sans PTY, luna-send renvoie rc=0 sans
     aucune sortie — mecanisme intrinseque au PTY, verifie le 2026-11-09 (4 bras : -T direct,
@@ -664,7 +670,6 @@ class RootProbe:
         self.reason = "not_probed"
         self.reason_detail = ""  # str(RootError) du dernier echec : reason + queue de stderr
         self.last_uptime = None  # dernier echantillon ; sert de reference pour blip vs reboot
-        self.link = "unknown"
         self.link_detail = {}
         self.snoop_armed = False  # snoop MTK (re)arme : /tmp se vide au reboot du projecteur
 
@@ -673,18 +678,21 @@ class RootProbe:
         text = result.stderr.decode("utf-8", errors="replace").strip().replace("\n", " ")
         return text[-limit:]
 
-    def _run(self, remote, timeout):
+    def _options(self, connect_timeout):
+        """Options shared by ssh and scp."""
         # -F /dev/null : ignore les configs ssh systeme et utilisateur. Obligatoire sous
         # PrivateTmp (l'unite) : la resolution userns y fait apparaitre /etc/ssh/ssh_config.d
         # en nobody:nogroup et ssh refuse le fichier ("Bad owner or permissions"). Toutes les
         # options utiles sont passees en -o : le transport devient deterministe.
-        options = ["-F", "/dev/null", "-tt", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
-                   "-o", "ConnectTimeout=2", "-i", self.key,
-                   # Cle epinglee a la premiere connexion (accept-new) : un changement de host key
-                   # devient une erreur franche (MITM potentiel), pas un prompt silencieux.
-                   "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={self.known_hosts}"]
+        return ["-F", "/dev/null", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
+                "-o", f"ConnectTimeout={connect_timeout}", "-i", self.key,
+                # Cle epinglee a la premiere connexion (accept-new) : un changement de host key
+                # devient une erreur franche (MITM potentiel), pas un prompt silencieux.
+                "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={self.known_hosts}"]
+
+    def _run(self, remote, timeout):
         try:
-            result = subprocess.run(["ssh"] + options + [f"root@{self.host}", remote],
+            result = subprocess.run(["ssh", "-tt"] + self._options(2) + [f"root@{self.host}", remote],
                                     capture_output=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             raise RootError("ssh_timeout") from None
@@ -730,9 +738,12 @@ class RootProbe:
                 except RootError:
                     pass  # le snoop est un diagnostic : jamais bloquant
         except RootError as exc:
-            self.available, self.reason = False, exc.reason
-            self.reason_detail = str(exc)
+            self.lost(exc)
         return self.available
+
+    def lost(self, exc):
+        """Record a transport failure; the transport is probed again at the next power-on."""
+        self.available, self.reason, self.reason_detail = False, exc.reason, str(exc)
 
     def uptime(self):
         line = self._run("cat /proc/uptime", 6)
@@ -747,29 +758,34 @@ class RootProbe:
         """connected / connecting / down / unavailable / unknown. Un lien coupe mais appaire
         devrait repondre connected:false ; 106 signale plutot un reset bluetooth2, un
         desappairage ou une adresse changee — d'ou 'unavailable', distinct de 'down'."""
-        reply = self.luna("luna://com.webos.service.bluetooth2/a2dp/getStatus", {"address": SONOS_BT})
+        reply = self.luna(A2DP_STATUS, {"address": SONOS_BT})
         if not reply.get("returnValue"):
             code = reply.get("errorCode")
             self.link_detail = {"errorCode": code}
-            self.link = "unavailable" if code == 106 else "unknown"
-            return self.link
+            return "unavailable" if code == 106 else "unknown"
         connected, connecting = bool(reply.get("connected")), bool(reply.get("connecting"))
         self.link_detail = {k: reply.get(k) for k in ("connected", "connecting", "playing")}
-        self.link = "connected" if connected else ("connecting" if connecting else "down")
-        return self.link
+        return "connected" if connected else ("connecting" if connecting else "down")
 
     def arm_snoop(self):
         """Re-arme le snoop HCI de la pile MTK vers /tmp (tmpfs : zero flash, perdu au
         reboot — d'ou le re-armement a chaque (re)gain de root). Rotation native 2 Mo.
         Valide le 2026-11-09 : setTrace accepte du premier coup, fichier cree en ~1 s."""
-        return self.luna("luna://com.webos.service.bluetooth2/adapter/internal/setTrace",
-                         {"snoopTraceEnabled": True, "snoopLogPath": "/tmp/btsnoop.cfa"})
+        return self.luna(f"{BT2}/adapter/internal/setTrace", {"snoopTraceEnabled": True, "snoopLogPath": SNOOP_LOG})
+
+    def fetch_snoop(self, directory):
+        """Best effort copy of the snoop HCI trace next to a Q1 capture, before rotation or reboot."""
+        try:
+            subprocess.run(["scp"] + self._options(6) + [f"root@{self.host}:{SNOOP_LOG}_MTK*", f"{directory}/"],
+                           capture_output=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # the JSON capture stays the primary evidence
 
     def connect_bt(self, t=15):
         """a2dp/connect direct (valide le 2026-11-09 : lien etabli en ~3 s, sans popup
         bloquant). 131 = Already connected : no-op, pas un echec ; la relecture de route
         reste a la charge de l'appelant (connected ne prouve pas le routage)."""
-        reply = self.luna("luna://com.webos.service.bluetooth2/a2dp/connect", {"address": SONOS_BT}, t=t)
+        reply = self.luna(A2DP_CONNECT, {"address": SONOS_BT}, t=t)
         if reply.get("returnValue") or reply.get("errorCode") == 131:
             return reply
         raise RootError("a2dp_connect_failed", f"errorCode {reply.get('errorCode')}")
@@ -786,11 +802,17 @@ def q1_battery(probe, bt):
     (reparable par a2dp/connect) d'un reset de l'adaptateur ou d'un desappairage (permanent)."""
     return {
         "uptime": probe.uptime(),
-        "a2dp_getStatus": probe.luna("luna://com.webos.service.bluetooth2/a2dp/getStatus", {"address": bt}),
-        "adapter_getStatus": probe.luna("luna://com.webos.service.bluetooth2/adapter/getStatus"),
-        "getLinkKey": probe.luna("luna://com.webos.service.bluetooth2/device/internal/getLinkKey", {"address": bt}),
-        "avrcp_getStatus": probe.luna("luna://com.webos.service.bluetooth2/avrcp/getStatus", {"address": bt}),
+        "a2dp_getStatus": probe.luna(A2DP_STATUS, {"address": bt}),
+        "adapter_getStatus": probe.luna(f"{BT2}/adapter/getStatus"),
+        "getLinkKey": probe.luna(f"{BT2}/device/internal/getLinkKey", {"address": bt}),
+        "avrcp_getStatus": probe.luna(f"{BT2}/avrcp/getStatus", {"address": bt}),
     }
+
+
+def q1_report(probe, bt):
+    """The Q1 battery with its verdict, key material masked: what is filed and printed."""
+    replies = q1_battery(probe, bt)
+    return {"bt": bt, "verdict": q1_verdict(replies), "replies": q1_masked(replies)}
 
 
 def q1_masked(replies):
@@ -874,7 +896,7 @@ def confirm_popup(ws):
 
 def luna_connect(ws):
     """Connexion A2DP par l'alerte SSAP (repli sans root), invisible a l'ecran."""
-    uri = "luna://com.webos.service.bluetooth2/a2dp/connect"
+    uri = A2DP_CONNECT
     params = {"address": SONOS_BT}
     alert = json.loads(call(ws, "ssap://system.notifications/createAlert", {
         "message": " ", "buttons": [{"label": "", "onClick": uri, "params": params}],
@@ -1133,12 +1155,17 @@ def last_attempt():
     return None
 
 
+def root_probe():
+    """The root transport selected by ROOT_MODE (not probed yet), or None in ssap mode."""
+    return None if ROOT_MODE == "ssap" else RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
+
+
 def root_diagnose():
     """Tri-etat root : ssh (probe bornee), luna, lien. Strictement lecteur et independant
     du SSAP — consulte meme si le WS est tombe, precisement le cas ou le root sert."""
-    if ROOT_MODE == "ssap":
+    probe = root_probe()
+    if probe is None:
         return {"mode": "ssap", "available": False}
-    probe = RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
     info = {"mode": ROOT_MODE, "available": probe.probe(),
             "ssh": probe.reason_detail or probe.reason}
     if info["available"]:
@@ -1193,11 +1220,10 @@ def main():
         log(f"FATAL: key_invalid ({exc.__class__.__name__})")
         sys.exit(2)
 
-    probe = None
-    if ROOT_MODE != "ssap":
+    probe = root_probe()
+    if probe is not None:
         # Detection bornee (2 s) ; jamais d'exit : le projecteur coupe son Wi-Fi en veille, un
         # demarrage sans SSH est normal. Re-evaluation a chaque allumage (root et auto).
-        probe = RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
         if probe.probe():
             log(f"root actif (uptime {probe.last_uptime:.0f} s) — lien A2DP lisible")
         else:
@@ -1236,8 +1262,7 @@ def main():
                     try:
                         current = probe.uptime()
                     except RootError as exc:
-                        probe.available, probe.reason = False, exc.reason
-                        probe.reason_detail = str(exc)
+                        probe.lost(exc)
                         log(f"root perdu ({exc}) — re-evaluation au prochain allumage")
                         log(f"projecteur detecte — warmup {WARMUP} s...")
                     else:
@@ -1289,8 +1314,7 @@ def main():
                     recovery.link = probe.link_status()
                     log(f"WS tombe — lien A2DP (root): {recovery.link}")
                 except RootError as exc:
-                    probe.available, probe.reason = False, exc.reason
-                    probe.reason_detail = str(exc)
+                    probe.lost(exc)
                     log(f"WS tombe — lien A2DP illisible ({exc})")
             time.sleep(SCAN)
             continue
@@ -1325,8 +1349,7 @@ def main():
             try:
                 state = probe.link_status()
             except RootError as exc:
-                probe.available, probe.reason = False, exc.reason
-                probe.reason_detail = str(exc)
+                probe.lost(exc)
                 log(f"lecture lien root impossible ({exc}) — re-evaluation au prochain allumage")
             else:
                 was_flagged = recovery.link_flag
@@ -1343,6 +1366,33 @@ def main():
                     spawn_q1_capture(state)
         close(ws)
         time.sleep(POLL)
+
+
+def q1_capture(path):
+    """--q1-capture: the read-only Q1 battery filed as JSON evidence, the snoop trace next to it."""
+    path = pathlib.Path(path)
+    probe = RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
+    if not probe.probe():
+        raise SessionError(f"root unavailable: {probe.reason_detail}")
+    path.write_text(json.dumps(q1_report(probe, SONOS_BT), indent=1, sort_keys=True), encoding="utf-8")
+    probe.fetch_snoop(path.parent)
+
+
+def reconnect_now():
+    """--reconnect-now: one connect round (root first when available); exit 0 only on a stable route."""
+    if PAUSE_FILE.exists():
+        raise ValueError("resume before reconnect-now")
+    probe = root_probe()
+    root_ok = probe is not None and probe.probe()
+    ws = None
+    try:
+        ws = open_ws()
+        register(ws, read_key())
+        result = connect_round(ws, methods_for(0, True, root_ok), probe)
+        print(json.dumps(result._asdict()))
+        return 0 if result.route_stable else 1
+    finally:
+        close(ws)
 
 
 def cli():
@@ -1364,43 +1414,10 @@ def cli():
             print(json.dumps(diagnose(), sort_keys=True))
             return 0
         if args.q1_capture:
-            probe = RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
-            if not probe.probe():
-                raise SessionError(f"root unavailable: {probe.reason_detail}")
-            replies = q1_battery(probe, SONOS_BT)
-            pathlib.Path(args.q1_capture).write_text(
-                json.dumps({"bt": SONOS_BT, "verdict": q1_verdict(replies),
-                            "replies": q1_masked(replies)}, indent=1, sort_keys=True),
-                encoding="utf-8")
-            # offload du snoop MTK : la preuve HCI de l'episode, avant la rotation ou le reboot
-            snoop_dir = pathlib.Path(args.q1_capture).parent
-            try:
-                subprocess.run(["scp", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
-                                "-o", "ConnectTimeout=6", "-i", ROOT_SSH_KEY,
-                                "-o", "StrictHostKeyChecking=accept-new",
-                                "-o", f"UserKnownHostsFile={ROOT_KNOWN_HOSTS}",
-                                f"root@{HOST}:/tmp/btsnoop.cfa_MTK*", str(snoop_dir) + "/"],
-                               capture_output=True, timeout=60, check=False)
-            except OSError:
-                pass  # best-effort : la capture JSON reste la preuve primaire
+            q1_capture(args.q1_capture)
             return 0
         if args.reconnect_now:
-            if PAUSE_FILE.exists():
-                raise ValueError("resume before reconnect-now")
-            probe, methods = None, ["luna", "luna"]
-            if ROOT_MODE != "ssap":
-                probe = RootProbe(HOST, ROOT_SSH_KEY, ROOT_KNOWN_HOSTS)
-                if probe.probe():
-                    methods = ["root", "luna"]
-            ws = None
-            try:
-                ws = open_ws()
-                register(ws, read_key())
-                result = connect_round(ws, methods, probe)
-                print(json.dumps(result._asdict()))
-                return 0 if result.route_stable else 1
-            finally:
-                close(ws)
+            return reconnect_now()
         main()
         return 0
     except (OSError, ValueError, SessionError, RootError) as exc:

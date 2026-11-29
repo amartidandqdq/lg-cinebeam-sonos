@@ -255,6 +255,9 @@ class FakeProbe:
         self.link_detail = {"connected": True}
         return "connected"
 
+    def lost(self, exc):
+        self.available, self.reason, self.reason_detail = False, exc.reason, str(exc)
+
 
 def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):  # noqa: F811
     monkeypatch.setenv("ROOT_MODE", "auto")
@@ -411,6 +414,30 @@ def test_cli_q1_capture_failure_is_clean(watcher, monkeypatch, tmp_path, capsys)
     monkeypatch.setattr(sys, "argv", ["sonos-watcher.py", "--q1-capture", str(tmp_path / "x.json")])
     assert watcher.cli() == 2
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_cli_q1_capture_keeps_its_evidence_when_the_snoop_copy_stalls(watcher, monkeypatch, tmp_path):
+    class Probe(watcher.RootProbe):
+        def probe(self):
+            return True
+
+        def uptime(self):
+            return 500.0
+
+        def luna(self, uri, payload=None, t=6):
+            return {"returnValue": True}
+
+    def stalled_scp(command, **options):
+        raise subprocess.TimeoutExpired(command, options.get("timeout"))
+
+    monkeypatch.setattr(watcher, "RootProbe", Probe)
+    monkeypatch.setattr(watcher.subprocess, "run", stalled_scp)
+    monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
+    monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
+    evidence = tmp_path / "capture.json"
+    monkeypatch.setattr(sys, "argv", ["sonos-watcher.py", "--q1-capture", str(evidence)])
+    assert watcher.cli() == 0
+    assert "link_up" in json.loads(evidence.read_text())["verdict"]
 
 
 def test_luna_bad_json_redacts_key_material(probe, watcher, monkeypatch):

@@ -49,15 +49,12 @@ def main():
         print(json.dumps({"error": "root_unavailable", "detail": probe.reason_detail}), file=sys.stderr)
         return 2
 
-    replies = watcher.q1_battery(probe, watcher.SONOS_BT)
-    report = {"bt": watcher.SONOS_BT, "verdict": watcher.q1_verdict(replies),
-              "replies": watcher.q1_masked(replies)}
+    report = watcher.q1_report(probe, watcher.SONOS_BT)
     if args.repair:
-        if replies["a2dp_getStatus"].get("returnValue"):
+        if report["replies"]["a2dp_getStatus"].get("returnValue"):
             report["repair"] = "skipped: link is already up"
         else:
-            connect = probe.luna("luna://com.webos.service.bluetooth2/a2dp/connect",
-                                 {"address": watcher.SONOS_BT}, t=15)
+            connect = probe.luna(watcher.A2DP_CONNECT, {"address": watcher.SONOS_BT}, t=15)
             report["repair"] = {"connect": watcher.q1_masked({"connect": connect})["connect"],
                                 "link_after": probe.link_status(),
                                 "note": ("131 already connected or returnValue true: check link_after"
