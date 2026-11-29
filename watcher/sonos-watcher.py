@@ -137,7 +137,6 @@ def _fingerprint(text):
     return pin
 
 
-# environment variable -> (module global, parser)
 SETTINGS = {
     "LG_HOST": ("HOST", _host),
     "SONOS_BT": ("SONOS_BT", validate_bt),
@@ -181,7 +180,6 @@ def _check_link_poll(values):
         raise ValueError("LINK_POLL_HOT must not exceed LINK_POLL_CALM")
 
 
-# rules between settings, checked when every setting they read is validated
 CHECKS = ((("SONOS_BT",), _check_bt), (TLS_SETTINGS, _check_tls),
           (("MENU_FALLBACK", "MENU_PROFILE"), _check_menu), (("LINK_POLL_HOT", "LINK_POLL_CALM"), _check_link_poll))
 
@@ -318,7 +316,6 @@ class Recovery:
             self.since = datetime.now().isoformat(timespec="seconds")
         self.phase, self.reason = phase, reason
 
-    # --- power and link events (PowerTracker / session) ---
     def power_off(self):
         self.failed_rounds, self.next_try, self.link_down = 0, 0.0, False
         self._enter(Phase.OFF, "power_off")
@@ -350,7 +347,6 @@ class Recovery:
         restored, self.link_down = self.link_down, False
         return restored
 
-    # --- output readings ---
     def on_reading(self, out):
         """Process one output reading; True when a connect round must run now."""
         kind = classify_output(out)
@@ -866,9 +862,8 @@ def q1_verdict(replies):
 
 
 def spawn_q1_capture(state):
-    """Batterie Q1 en lecture seule au moment exact de l'episode : l'etat 106/down est
-    ephemere (le lien se retablit seul), l'evidence doit etre capturee immediatement.
-    Tout echec (disque plein...) est logge, jamais laisse crasher la boucle."""
+    """Batterie Q1 dans un processus separe, sans bloquer la boucle. Tout echec (disque plein...)
+    est logge, jamais laisse crasher la boucle."""
     capture = LOG_FILE.parent / "q1-captures" / f"{datetime.now():%Y%m%d-%H%M%S}-{state}.json"
     try:
         capture.parent.mkdir(parents=True, exist_ok=True)
