@@ -36,6 +36,7 @@ CK_FILE = pathlib.Path.home() / "sonos-watcher" / "client-key.txt"
 LOG_FILE = pathlib.Path.home() / "sonos-watcher" / "watcher.log"
 PAUSE_FILE = LOG_FILE.parent / "paused"
 TARGET = "bt_soundbar"  # nom qui reconnecte la Sonos (bt_audio est annule)
+FALLBACK = "tv_speaker"  # sortie par defaut du projecteur apres un echec BT
 POLL = 10          # s entre deux sondes quand le projecteur est joignable
 SCAN = 15          # s entre deux scans quand il est eteint
 OFF_AFTER = 4      # sondes ratees d'affilee avant de conclure "eteint" (coupure LAN != extinction)
@@ -209,9 +210,14 @@ def validate_tls_policy():
 def classify_output(output):
     if output == TARGET:
         return "TARGET"
-    if output == "tv_speaker":
+    if output == FALLBACK:
         return "DEFAULT_FALLBACK"
     return "OTHER_USER_OUTPUT" if isinstance(output, str) and output else "UNKNOWN"
+
+
+def actionable(output):
+    """Only the target and the default fallback may be changed: any other output is the user's choice."""
+    return output in (TARGET, FALLBACK)
 
 
 # The projector presents a self-signed certificate: trust comes from TLS_FINGERPRINT, or from the
@@ -261,7 +267,7 @@ def root_connect(probe, ws):
     confirmation par ENTER, meme chemin que le repli SSAP."""
     probe.connect_bt()
     time.sleep(2)
-    if sound_output(ws) != TARGET:
+    if allowed_output(ws) == FALLBACK:
         probe.set_route()
     confirm_popup(ws)
 
@@ -597,30 +603,41 @@ def call(ws, uri, payload=None, t=5):
         raise SessionError("request_invalid_or_disconnected") from exc
 
 
-def audio_action_allowed(ws):
+def allowed_output(ws):
+    """The current output when audio may be changed right now (no pause, actionable output), else None.
+    Called before every mutation: the user may pause or pick another output at any time."""
     if PAUSE_FILE.exists():
-        return False
-    kind = classify_output(sound_output(ws))
-    return not PAUSE_FILE.exists() and kind in ("TARGET", "DEFAULT_FALLBACK")
+        return None
+    output = sound_output(ws)
+    return output if actionable(output) and not PAUSE_FILE.exists() else None
+
+
+def pointer(ws):
+    """Remote-control input socket of the projector (a websocket, used as a context manager)."""
+    path = json.loads(call(ws, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
+    return secure_connect(path)
+
+
+def send_button(sp, key):
+    sp.send(f"type:button\nname:{key}\n\n")
 
 
 def menu_connect(ws):
-    if not audio_action_allowed(ws):
+    if not allowed_output(ws):
         return
     call(ws, "ssap://system.launcher/launch", {"id": "com.palm.app.settings"})
     time.sleep(7)  # 1er lancement apres boot lent : 3 s ne suffisaient pas
-    if not audio_action_allowed(ws):
+    if not allowed_output(ws):
         return
-    path = json.loads(call(ws, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
-    with secure_connect(path) as sp:
-        for index, key in enumerate(MENU_KEYS):
-            if not audio_action_allowed(ws):
+    with pointer(ws) as sp:
+        for key in MENU_KEYS:
+            if not allowed_output(ws):
                 return
-            sp.send(f"type:button\nname:{key}\n\n")
+            send_button(sp, key)
             time.sleep(1.2)
         time.sleep(6)
-        if audio_action_allowed(ws):
-            sp.send("type:button\nname:EXIT\n\n")
+        if allowed_output(ws):
+            send_button(sp, "EXIT")
 
 
 class RootError(RuntimeError):
@@ -832,17 +849,15 @@ def confirm_popup(ws):
     disparait pas sans action (constat utilisateur 2026-11-09) : le detecter et le confirmer
     par ENTER, que le connect vienne du chemin root ou de l'alerte SSAP. La route doit etre
     cible ou repli : toute autre sortie est respectee, on ne confirme pas a l'aveugle."""
-    for k in range(8):
+    for _ in range(8):
         time.sleep(2)
-        if PAUSE_FILE.exists() or classify_output(sound_output(ws)) not in ("TARGET", "DEFAULT_FALLBACK"):
+        if not allowed_output(ws):
             return False
         state = popup_state(ws)
         if state == "UNKNOWN":
             log("  raison=screenshot_unavailable")
         if state == "YES_FOCUSED":
-            # Capturing the screen can take seconds: recheck immediately before confirmation.
-            if (PAUSE_FILE.exists()
-                    or classify_output(sound_output(ws)) not in ("TARGET", "DEFAULT_FALLBACK")):
+            if not allowed_output(ws):  # capturing the screen can take seconds
                 return False
             log("  popup de connexion detecte -> Yes")
             try:
@@ -866,12 +881,8 @@ def luna_connect(ws):
         "onclose": {"uri": uri, "params": params}, "onfail": {"uri": uri, "params": params}}))
     call(ws, "ssap://system.notifications/closeAlert", {"alertId": alert["payload"]["alertId"]})
     confirm_popup(ws)
-    if PAUSE_FILE.exists():
-        return
-    out = sound_output(ws)
-    if out == TARGET:
-        return  # le popup a suffi : inutile de reecrire la sortie sur un projecteur encore occupe
-    if not PAUSE_FILE.exists() and classify_output(out) == "DEFAULT_FALLBACK":
+    # On target, the popup was enough: no output write on a projector still busy connecting.
+    if allowed_output(ws) == FALLBACK:
         call(ws, "ssap://com.webos.service.apiadapter/audio/changeSoundOutput", {"output": TARGET},
              t=CHANGE_OUTPUT_TIMEOUT)
 
@@ -1008,10 +1019,9 @@ def popup_state(ws):
 def press(ws, key):
     if PAUSE_FILE.exists():
         return
-    path = json.loads(call(ws, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
-    with secure_connect(path) as sp:
-        if audio_action_allowed(ws):
-            sp.send(f"type:button\nname:{key}\n\n")
+    with pointer(ws) as sp:
+        if allowed_output(ws):
+            send_button(sp, key)
             time.sleep(0.5)
 
 
@@ -1052,8 +1062,8 @@ def observe_route(ws):
         except Exception:
             return RouteResult("UNKNOWN", "status_timeout")
         if out != TARGET:
-            reason = "output_rolled_back" if out == "tv_speaker" else "other_or_unknown_output"
-            return RouteResult("FAILED" if out == "tv_speaker" else "UNKNOWN", reason, out)
+            reason = "output_rolled_back" if out == FALLBACK else "other_or_unknown_output"
+            return RouteResult("FAILED" if out == FALLBACK else "UNKNOWN", reason, out)
     return RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified", out)
 
 
@@ -1066,7 +1076,7 @@ def connect_round(ws, methods, probe=None):
             out = sound_output(ws)
         except Exception:
             return RouteResult("UNKNOWN", "status_timeout")
-        if classify_output(out) not in ("TARGET", "DEFAULT_FALLBACK"):
+        if not actionable(out):
             return RouteResult("UNKNOWN", "other_or_unknown_output", out)
         if out != TARGET:
             try:

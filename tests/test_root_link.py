@@ -515,6 +515,26 @@ def test_root_connect_writes_route_only_when_needed(probe, watcher, monkeypatch,
     assert calls == ["connect", "route", "popup", "connect", "popup"]  # route already on target
 
 
+@pytest.mark.parametrize("change", ["external_output", "pause"])
+def test_root_connect_never_writes_route_over_a_user_choice(probe, watcher, monkeypatch, tmp_path, change):
+    writes = []
+    pause = tmp_path / "paused"
+    monkeypatch.setattr(watcher, "PAUSE_FILE", pause)
+    monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
+    monkeypatch.setattr(watcher, "confirm_popup", lambda ws: None)
+    monkeypatch.setattr(probe, "set_route", lambda: writes.append("route"))
+
+    def connect_bt():  # the user acts while the projector connects
+        if change == "pause":
+            pause.touch()
+
+    monkeypatch.setattr(probe, "connect_bt", connect_bt)
+    monkeypatch.setattr(watcher, "sound_output",
+                        lambda ws: "external_arc" if change == "external_output" else "tv_speaker")
+    watcher.root_connect(probe, None)
+    assert writes == []
+
+
 def test_confirm_popup_presses_yes_when_focused(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
     monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
