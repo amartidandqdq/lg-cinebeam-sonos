@@ -1119,12 +1119,13 @@ def connect_round(ws, methods, probe=None):
                 else:
                     menu_connect(ws)
             except Exception as e:
-                log(f"attempt={i} method={how} evidence=UNKNOWN reason=command_failed detail={e.__class__.__name__}")
                 # A failed session must not be reused for further mutations.
-                return RouteResult("UNKNOWN", "command_failed")
+                result = RouteResult("UNKNOWN", "command_failed")
+                log_attempt(i, how, result, f" detail={e.__class__.__name__}")
+                return result
         time.sleep(2)
         result = observe_route(ws)
-        log(f"attempt={i} method={how} evidence={result.evidence} reason={result.reason}")
+        log_attempt(i, how, result)
         if result.route_stable or result.reason in ("other_or_unknown_output", "status_timeout"):
             return result
         time.sleep(ROLLBACK_PAUSE if result.reason == "output_rolled_back" else 5)
@@ -1148,6 +1149,14 @@ def set_paused(paused):
         PAUSE_FILE.unlink(missing_ok=True)
 
 
+# Read back by last_attempt() and by the lg-cinebeam-sonos-campaign repository.
+ATTEMPT_LINE = re.compile(r"attempt=(\d+) method=([a-z]+) evidence=([A-Z_]+) reason=([a-z_]+)")
+
+
+def log_attempt(attempt, method, result, suffix=""):
+    log(f"attempt={attempt} method={method} evidence={result.evidence} reason={result.reason}{suffix}")
+
+
 def last_attempt():
     try:
         # Bounded input even if an older unrotated log exists.
@@ -1155,7 +1164,7 @@ def last_attempt():
             stream.seek(max(0, LOG_FILE.stat().st_size - 65536))
             lines = stream.read(65536).decode("utf-8", errors="replace").splitlines()
         for line in reversed(lines):
-            match = re.search(r"attempt=(\d+) method=([a-z]+) evidence=([A-Z_]+) reason=([a-z_]+)", line)
+            match = ATTEMPT_LINE.search(line)
             if match:
                 return dict(zip(("attempt", "method", "evidence", "reason"), match.groups()))
     except OSError:
