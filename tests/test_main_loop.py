@@ -39,7 +39,7 @@ def sim(watcher, monkeypatch, tmp_path):
         return item
 
     def connector(how):
-        def fn(ws, n):
+        def fn(ws):
             st["calls"].append(how)
             if st["connect_works"]:
                 st["out"] = "bt_soundbar"
@@ -52,7 +52,7 @@ def sim(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(watcher, "reachable", reachable)
     monkeypatch.setattr(watcher, "open_ws", lambda: FakeWS())
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: st["out"])
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: st["out"])
     monkeypatch.setattr(watcher, "luna_connect", connector("luna"))
     monkeypatch.setattr(watcher, "menu_connect", connector("menu"))
     monkeypatch.setattr(watcher, "CK_FILE", ck)

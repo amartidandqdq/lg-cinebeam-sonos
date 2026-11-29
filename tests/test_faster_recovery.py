@@ -11,15 +11,15 @@ def luna(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
     monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: st["out"])
-    monkeypatch.setattr(watcher, "popup_state", lambda ws, n: st["popup"])
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: st["out"])
+    monkeypatch.setattr(watcher, "popup_state", lambda ws: st["popup"])
 
-    def call(ws, n, uri, payload=None, t=5):
+    def call(ws, uri, payload=None, t=5):
         if uri.endswith("changeSoundOutput"):
             st["writes"].append(t)
         return json.dumps({"payload": {"alertId": "a"}})
 
-    def press(ws, n, key):
+    def press(ws, key):
         if st["press_errors"]:
             st["press_errors"] -= 1
             raise TimeoutError
@@ -39,26 +39,26 @@ def test_first_retry_comes_quickly(watcher):
 
 def test_pointer_timeout_is_retried_while_popup_is_shown(watcher, luna):
     luna["press_errors"] = 1
-    watcher.luna_connect(None, 1)
+    watcher.luna_connect(None)
     assert luna["pressed"] == ["ENTER"]
     assert "appui Yes impossible (TimeoutError)" in (watcher.LOG_FILE.read_text())
 
 
 def test_no_output_write_when_popup_already_selected_target(watcher, luna):
-    watcher.luna_connect(None, 1)
+    watcher.luna_connect(None)
     assert luna["writes"] == []
 
 
 def test_output_write_uses_longer_timeout_when_still_on_default(watcher, luna):
     luna["popup"] = "ABSENT"
-    watcher.luna_connect(None, 1)
+    watcher.luna_connect(None)
     assert luna["writes"] == [watcher.CHANGE_OUTPUT_TIMEOUT]
 
 
 def test_no_output_write_after_manual_change(watcher, luna):
     luna["popup"] = "ABSENT"
     luna["out"] = "external_arc"
-    watcher.luna_connect(None, 1)
+    watcher.luna_connect(None)
     assert luna["writes"] == []
 
 
@@ -68,9 +68,9 @@ def test_rollback_retries_after_short_pause(watcher, monkeypatch):
     monkeypatch.setattr(watcher, "PAUSE_FILE", watcher.pathlib.Path("/nonexistent/paused"))
     monkeypatch.setattr(watcher, "LOG_FILE", watcher.pathlib.Path("/dev/null"))
     monkeypatch.setattr(watcher.time, "sleep", sleeps.append)
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: next(reads))
-    monkeypatch.setattr(watcher, "luna_connect", lambda ws, n: None)
-    result, _ = watcher.connect_round(None, 0, ["luna", "luna"])
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: next(reads))
+    monkeypatch.setattr(watcher, "luna_connect", lambda ws: None)
+    result = watcher.connect_round(None, ["luna", "luna"])
     assert result.route_stable
     # post-command 2 s, rollback pause, post-command 2 s, then two stability waits
     assert sleeps[:3] == [2, watcher.ROLLBACK_PAUSE, 2]

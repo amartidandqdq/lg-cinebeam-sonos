@@ -10,8 +10,8 @@ def test_route_evidence_requires_exact_stable_target(watcher, monkeypatch, outpu
     clock = [0.0]
     readings = iter(outputs)
     monkeypatch.setattr(watcher.time, 'sleep', lambda s: clock.__setitem__(0, clock[0] + s))
-    monkeypatch.setattr(watcher, 'sound_output', lambda ws, n: next(readings))
-    result, _ = watcher.observe_route(None, 0)
+    monkeypatch.setattr(watcher, 'sound_output', lambda ws: next(readings))
+    result = watcher.observe_route(None)
     assert result.evidence == expected
     assert not result.link_confirmed
     assert not result.audio_verified
@@ -20,9 +20,9 @@ def test_route_evidence_requires_exact_stable_target(watcher, monkeypatch, outpu
 
 
 def test_route_timeout_never_reports_audio(watcher, monkeypatch):
-    def timeout(ws, n):
+    def timeout(ws):
         raise TimeoutError
     monkeypatch.setattr(watcher, 'sound_output', timeout)
-    result, _ = watcher.observe_route(None, 0)
+    result = watcher.observe_route(None)
     assert result.evidence == 'UNKNOWN'
     assert result.reason == 'status_timeout'

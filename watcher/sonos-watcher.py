@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import http.client
 import io
+import itertools
 import json
 import logging
 import os
@@ -253,16 +254,16 @@ def methods_for(failed_rounds, adopted, root_ok=False):
     return base
 
 
-def root_connect(probe, ws, n):
+def root_connect(probe, ws):
     """Etape 3 en root : connect direct + route par luna (valide a la main le 2026-11-09 :
     lien en ~3 s, route basculee par setSystemSettings inaccessible sans root). Le connect
     fait apparaitre le popup '<Sonos> wants to connect' qui ne disparait pas sans action :
     confirmation par ENTER, meme chemin que le repli SSAP."""
     probe.connect_bt()
     time.sleep(2)
-    if sound_output(ws, n) != TARGET:
+    if sound_output(ws) != TARGET:
         probe.set_route()
-    confirm_popup(ws, n)
+    confirm_popup(ws)
 
 
 def fmt_delay(seconds):
@@ -569,10 +570,15 @@ def register(ws, key, timeout=8):
     raise SessionError("registration_timeout")
 
 
-def call(ws, n, uri, payload=None, t=5):
+REQUEST_IDS = itertools.count(1)
+
+
+def call(ws, uri, payload=None, t=5):
+    """One SSAP request; its id is never reused, so a late reply cannot answer a newer request."""
+    request_id = f"w{next(REQUEST_IDS)}"
     deadline = time.monotonic() + t
     try:
-        ws.send(json.dumps({"type": "request", "id": f"w{n}", "uri": uri, "payload": payload or {}}))
+        ws.send(json.dumps({"type": "request", "id": request_id, "uri": uri, "payload": payload or {}}))
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -581,7 +587,7 @@ def call(ws, n, uri, payload=None, t=5):
             message = json.loads(response)
             if not isinstance(message, dict):
                 raise SessionError("invalid_payload")
-            if message.get("id") == f"w{n}":
+            if message.get("id") == request_id:
                 if message.get("type") == "error":
                     raise SessionError("request_refused")
                 return response
@@ -591,29 +597,29 @@ def call(ws, n, uri, payload=None, t=5):
         raise SessionError("request_invalid_or_disconnected") from exc
 
 
-def audio_action_allowed(ws, n):
+def audio_action_allowed(ws):
     if PAUSE_FILE.exists():
         return False
-    kind = classify_output(sound_output(ws, n))
+    kind = classify_output(sound_output(ws))
     return not PAUSE_FILE.exists() and kind in ("TARGET", "DEFAULT_FALLBACK")
 
 
-def menu_connect(ws, n):
-    if not audio_action_allowed(ws, n + 2):
+def menu_connect(ws):
+    if not audio_action_allowed(ws):
         return
-    call(ws, n, "ssap://system.launcher/launch", {"id": "com.palm.app.settings"})
+    call(ws, "ssap://system.launcher/launch", {"id": "com.palm.app.settings"})
     time.sleep(7)  # 1er lancement apres boot lent : 3 s ne suffisaient pas
-    if not audio_action_allowed(ws, n + 3):
+    if not audio_action_allowed(ws):
         return
-    path = json.loads(call(ws, n + 1, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
+    path = json.loads(call(ws, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
     with secure_connect(path) as sp:
         for index, key in enumerate(MENU_KEYS):
-            if not audio_action_allowed(ws, n + 4 + index):
+            if not audio_action_allowed(ws):
                 return
             sp.send(f"type:button\nname:{key}\n\n")
             time.sleep(1.2)
         time.sleep(6)
-        if audio_action_allowed(ws, n + 40):
+        if audio_action_allowed(ws):
             sp.send("type:button\nname:EXIT\n\n")
 
 
@@ -821,26 +827,26 @@ def spawn_q1_capture(state):
     return capture
 
 
-def confirm_popup(ws, n):
+def confirm_popup(ws):
     """Le connect fait apparaitre un popup '<Sonos> wants to connect' (focus sur Yes) qui ne
     disparait pas sans action (constat utilisateur 2026-11-09) : le detecter et le confirmer
     par ENTER, que le connect vienne du chemin root ou de l'alerte SSAP. La route doit etre
     cible ou repli : toute autre sortie est respectee, on ne confirme pas a l'aveugle."""
     for k in range(8):
         time.sleep(2)
-        if PAUSE_FILE.exists() or classify_output(sound_output(ws, n + 40 + k)) not in ("TARGET", "DEFAULT_FALLBACK"):
+        if PAUSE_FILE.exists() or classify_output(sound_output(ws)) not in ("TARGET", "DEFAULT_FALLBACK"):
             return False
-        state = popup_state(ws, n + 10 + k)
+        state = popup_state(ws)
         if state == "UNKNOWN":
             log("  raison=screenshot_unavailable")
         if state == "YES_FOCUSED":
             # Capturing the screen can take seconds: recheck immediately before confirmation.
             if (PAUSE_FILE.exists()
-                    or classify_output(sound_output(ws, n + 50 + k)) not in ("TARGET", "DEFAULT_FALLBACK")):
+                    or classify_output(sound_output(ws)) not in ("TARGET", "DEFAULT_FALLBACK")):
                 return False
             log("  popup de connexion detecte -> Yes")
             try:
-                press(ws, n + 30 + k, "ENTER")
+                press(ws, "ENTER")
             except (OSError, TimeoutError) as exc:
                 # Socket pointeur lent juste apres l'allumage : le popup reste affiche, on reessaie
                 # au tour suivant sans abandonner la session principale.
@@ -851,22 +857,22 @@ def confirm_popup(ws, n):
     return False
 
 
-def luna_connect(ws, n):
+def luna_connect(ws):
     """Connexion A2DP par l'alerte SSAP (repli sans root), invisible a l'ecran."""
     uri = "luna://com.webos.service.bluetooth2/a2dp/connect"
     params = {"address": SONOS_BT}
-    alert = json.loads(call(ws, n, "ssap://system.notifications/createAlert", {
+    alert = json.loads(call(ws, "ssap://system.notifications/createAlert", {
         "message": " ", "buttons": [{"label": "", "onClick": uri, "params": params}],
         "onclose": {"uri": uri, "params": params}, "onfail": {"uri": uri, "params": params}}))
-    call(ws, n + 1, "ssap://system.notifications/closeAlert", {"alertId": alert["payload"]["alertId"]})
-    confirm_popup(ws, n)
+    call(ws, "ssap://system.notifications/closeAlert", {"alertId": alert["payload"]["alertId"]})
+    confirm_popup(ws)
     if PAUSE_FILE.exists():
         return
-    out = sound_output(ws, n + 3)
+    out = sound_output(ws)
     if out == TARGET:
         return  # le popup a suffi : inutile de reecrire la sortie sur un projecteur encore occupe
     if not PAUSE_FILE.exists() and classify_output(out) == "DEFAULT_FALLBACK":
-        call(ws, n + 2, "ssap://com.webos.service.apiadapter/audio/changeSoundOutput", {"output": TARGET},
+        call(ws, "ssap://com.webos.service.apiadapter/audio/changeSoundOutput", {"output": TARGET},
              t=CHANGE_OUTPUT_TIMEOUT)
 
 
@@ -986,9 +992,9 @@ def popup_match(image):
     return True
 
 
-def popup_state(ws, n):
+def popup_state(ws):
     try:
-        uri = json.loads(call(ws, n, "ssap://tv/executeOneShot"))["payload"]["imageUri"]
+        uri = json.loads(call(ws, "ssap://tv/executeOneShot"))["payload"]["imageUri"]
         with Image.open(io.BytesIO(screenshot_bytes(uri))) as image:
             if image.width * image.height > 8_500_000:
                 raise ValueError("screenshot dimensions too large")
@@ -999,16 +1005,12 @@ def popup_state(ws, n):
         return "UNKNOWN"
 
 
-def popup_visible(ws, n):
-    return popup_state(ws, n) == "YES_FOCUSED"
-
-
-def press(ws, n, key):
+def press(ws, key):
     if PAUSE_FILE.exists():
         return
-    path = json.loads(call(ws, n, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
+    path = json.loads(call(ws, "ssap://com.webos.service.networkinput/getPointerInputSocket"))["payload"]["socketPath"]
     with secure_connect(path) as sp:
-        if audio_action_allowed(ws, n + 1):
+        if audio_action_allowed(ws):
             sp.send(f"type:button\nname:{key}\n\n")
             time.sleep(0.5)
 
@@ -1020,8 +1022,8 @@ def close(ws):
         pass
 
 
-def sound_output(ws, n):
-    output = json.loads(call(ws, n, "ssap://audio/getStatus"))["payload"]["volumeStatus"]["soundOutput"]
+def sound_output(ws):
+    output = json.loads(call(ws, "ssap://audio/getStatus"))["payload"]["volumeStatus"]["soundOutput"]
     if not isinstance(output, str) or not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", output):
         raise SessionError("invalid_output_payload")
     return output
@@ -1039,57 +1041,54 @@ class RouteResult(NamedTuple):
         return self.evidence == "BT_ROUTE_STABLE"
 
 
-def observe_route(ws, n):
+def observe_route(ws):
     """Three exact-route readings spanning at least ten seconds. Identity is not proved."""
     out = None
     for sample in range(3):
         if sample:
             time.sleep(max(10, STABILITY_SECONDS) / 2)
-        n += 1
         try:
-            out = sound_output(ws, n)
+            out = sound_output(ws)
         except Exception:
-            return RouteResult("UNKNOWN", "status_timeout"), n
+            return RouteResult("UNKNOWN", "status_timeout")
         if out != TARGET:
             reason = "output_rolled_back" if out == "tv_speaker" else "other_or_unknown_output"
-            return RouteResult("FAILED" if out == "tv_speaker" else "UNKNOWN", reason, out), n
-    return RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified", out), n
+            return RouteResult("FAILED" if out == "tv_speaker" else "UNKNOWN", reason, out)
+    return RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified", out)
 
 
-def connect_round(ws, n, methods, probe=None):
+def connect_round(ws, methods, probe=None):
     result = RouteResult("UNKNOWN", "no_attempt")
     for i, how in enumerate(methods, 1):
         if PAUSE_FILE.exists():
-            return RouteResult("UNKNOWN", "paused"), n
-        n += 1
+            return RouteResult("UNKNOWN", "paused")
         try:
-            out = sound_output(ws, n)
+            out = sound_output(ws)
         except Exception:
-            return RouteResult("UNKNOWN", "status_timeout"), n
+            return RouteResult("UNKNOWN", "status_timeout")
         if classify_output(out) not in ("TARGET", "DEFAULT_FALLBACK"):
-            return RouteResult("UNKNOWN", "other_or_unknown_output", out), n
+            return RouteResult("UNKNOWN", "other_or_unknown_output", out)
         if out != TARGET:
             try:
                 if how == "root":
                     if probe is None:
                         raise SessionError("root_transport_missing")
-                    root_connect(probe, ws, n + 1)
+                    root_connect(probe, ws)
                 elif how == "luna":
-                    luna_connect(ws, n + 1)
+                    luna_connect(ws)
                 else:
-                    menu_connect(ws, n + 1)
+                    menu_connect(ws)
             except Exception as e:
                 log(f"attempt={i} method={how} evidence=UNKNOWN reason=command_failed detail={e.__class__.__name__}")
                 # A failed session must not be reused for further mutations.
-                return RouteResult("UNKNOWN", "command_failed"), n + 100
-        n += 100
+                return RouteResult("UNKNOWN", "command_failed")
         time.sleep(2)
-        result, n = observe_route(ws, n)
+        result = observe_route(ws)
         log(f"attempt={i} method={how} evidence={result.evidence} reason={result.reason}")
         if result.route_stable or result.reason in ("other_or_unknown_output", "status_timeout"):
-            return result, n
+            return result
         time.sleep(ROLLBACK_PAUSE if result.reason == "output_rolled_back" else 5)
-    return result, n
+    return result
 
 
 def read_key():
@@ -1158,7 +1157,7 @@ def diagnose():
         ws = open_ws()
         register(ws, key)
         result["paired"] = True
-        output = sound_output(ws, 1)
+        output = sound_output(ws)
         result["output"] = output
         result["evidence"] = "BT_ROUTE_SELECTED" if output == TARGET else "UNKNOWN"
     except Exception as exc:
@@ -1196,7 +1195,6 @@ def main():
 
     tracker = PowerTracker()
     recovery = Recovery()
-    n = 0
     saved = None
     next_link_read = 0.0
     hot_until = 0.0        # regime chaud (LINK_POLL_HOT) jusqu'a cet instant, puis calme
@@ -1291,9 +1289,8 @@ def main():
             hot_until = time.monotonic() + LINK_HOT_WINDOW
             next_link_read = time.monotonic()
 
-        n += 1
         try:
-            out = sound_output(ws, n)
+            out = sound_output(ws)
         except Exception:
             log("lecture etat impossible — reessai plus tard")
             close(ws)
@@ -1307,7 +1304,7 @@ def main():
             last_route_kind = route_kind
         if recovery.on_reading(out):
             recovery.root_ok = bool(probe is not None and probe.available)
-            result, n = connect_round(ws, n, recovery.methods(), probe)
+            result = connect_round(ws, recovery.methods(), probe)
             recovery.on_round(result, time.monotonic())
         elif (probe is not None and probe.available and recovery.phase is Phase.WATCH
               and route_kind == "TARGET" and time.monotonic() >= next_link_read):
@@ -1389,7 +1386,7 @@ def cli():
             try:
                 ws = open_ws()
                 register(ws, read_key())
-                result, _ = connect_round(ws, 1, methods, probe)
+                result = connect_round(ws, methods, probe)
                 print(json.dumps(result._asdict()))
                 return 0 if result.route_stable else 1
             finally:

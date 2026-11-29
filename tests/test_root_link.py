@@ -342,9 +342,8 @@ def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
     monkeypatch.setattr(watcher, "root_connect", lambda *a: None)
     monkeypatch.setattr(watcher, "luna_connect", lambda *a: None)
     monkeypatch.setattr(watcher, "observe_route",
-                        lambda ws, n: (watcher.RouteResult("BT_ROUTE_STABLE",
-                                                           "identity_and_audio_unverified",
-                                                           "bt_soundbar"), n + 3))
+                        lambda ws: watcher.RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified",
+                                                       "bt_soundbar"))
 
     class FlapProbe(FakeProbe):
         def __init__(self):
@@ -359,8 +358,9 @@ def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
     p = FlapProbe()
     monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
+    reads = []
     monkeypatch.setattr(watcher, "sound_output",
-                        lambda ws, n: "tv_speaker" if n <= 2 else "bt_soundbar")
+                        lambda ws: "tv_speaker" if reads.append(1) or len(reads) <= 2 else "bt_soundbar")
     sim["start_cycle"] = False
     sim["script"] = [False] * 4 + [True]
     sim["run"]()
@@ -505,25 +505,25 @@ def test_root_connect_writes_route_only_when_needed(probe, watcher, monkeypatch,
     calls = []
     monkeypatch.setattr(probe, "connect_bt", lambda: calls.append("connect"))
     monkeypatch.setattr(probe, "set_route", lambda: calls.append("route"))
-    monkeypatch.setattr(watcher, "confirm_popup", lambda ws, n: calls.append("popup"))
+    monkeypatch.setattr(watcher, "confirm_popup", lambda ws: calls.append("popup"))
     monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: "tv_speaker")
-    watcher.root_connect(probe, None, 1)
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: "tv_speaker")
+    watcher.root_connect(probe, None)
     assert calls == ["connect", "route", "popup"]
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: "bt_soundbar")
-    watcher.root_connect(probe, None, 1)
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: "bt_soundbar")
+    watcher.root_connect(probe, None)
     assert calls == ["connect", "route", "popup", "connect", "popup"]  # route already on target
 
 
 def test_confirm_popup_presses_yes_when_focused(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
     monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: "bt_soundbar")
-    monkeypatch.setattr(watcher, "popup_state", lambda ws, n: "YES_FOCUSED")
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: "bt_soundbar")
+    monkeypatch.setattr(watcher, "popup_state", lambda ws: "YES_FOCUSED")
     pressed = []
-    monkeypatch.setattr(watcher, "press", lambda ws, n, key: pressed.append(key))
+    monkeypatch.setattr(watcher, "press", lambda ws, key: pressed.append(key))
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
-    assert watcher.confirm_popup(None, 1) is True
+    assert watcher.confirm_popup(None) is True
     assert pressed == ["ENTER"]
     assert "popup de connexion detecte" in watcher.LOG_FILE.read_text()
 
@@ -531,23 +531,22 @@ def test_confirm_popup_presses_yes_when_focused(watcher, monkeypatch, tmp_path):
 def test_confirm_popup_absent_means_no_press(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
     monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: "bt_soundbar")
-    monkeypatch.setattr(watcher, "popup_state", lambda ws, n: "ABSENT")
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: "bt_soundbar")
+    monkeypatch.setattr(watcher, "popup_state", lambda ws: "ABSENT")
     pressed = []
-    monkeypatch.setattr(watcher, "press", lambda ws, n, key: pressed.append(key))
+    monkeypatch.setattr(watcher, "press", lambda ws, key: pressed.append(key))
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
-    assert watcher.confirm_popup(None, 1) is False
+    assert watcher.confirm_popup(None) is False
     assert pressed == []
 
 
 def test_connect_round_dispatches_root_method(watcher, monkeypatch, tmp_path):
     dispatched = []
-    monkeypatch.setattr(watcher, "root_connect", lambda probe, ws, n: dispatched.append(probe))
-    monkeypatch.setattr(watcher, "sound_output", lambda ws, n: "tv_speaker")
+    monkeypatch.setattr(watcher, "root_connect", lambda probe, ws: dispatched.append(probe))
+    monkeypatch.setattr(watcher, "sound_output", lambda ws: "tv_speaker")
     monkeypatch.setattr(watcher, "observe_route",
-                        lambda ws, n: (watcher.RouteResult("BT_ROUTE_STABLE",
-                                                           "identity_and_audio_unverified",
-                                                           "bt_soundbar"), n))
+                        lambda ws: watcher.RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified",
+                                                       "bt_soundbar"))
     monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
 
@@ -556,7 +555,7 @@ def test_connect_round_dispatches_root_method(watcher, monkeypatch, tmp_path):
             pass
 
     marker = object()
-    result, _ = watcher.connect_round(FakeWS(), 1, ["root"], marker)
+    result = watcher.connect_round(FakeWS(), ["root"], marker)
     assert dispatched == [marker]
     assert result.route_stable
 

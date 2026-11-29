@@ -45,7 +45,7 @@ def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, 'reachable', lambda: True)
     monkeypatch.setattr(watcher, 'open_ws', lambda: socket)
     monkeypatch.setattr(watcher, 'register', lambda ws, key: None)
-    monkeypatch.setattr(watcher, 'sound_output', lambda ws, n: 'bt_soundbar')
+    monkeypatch.setattr(watcher, 'sound_output', lambda ws: 'bt_soundbar')
     monkeypatch.setattr(watcher, 'connect_round', lambda *a: pytest.fail('diagnostic mutated audio'))
     result = watcher.diagnose()
     assert result['evidence'] == 'BT_ROUTE_SELECTED'

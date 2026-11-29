@@ -17,8 +17,8 @@ def test_output_change_during_luna_wait_prevents_enter(watcher, monkeypatch, tmp
             out[0] = 'external_arc'
         return 'YES_FOCUSED'
     monkeypatch.setattr(watcher, 'popup_state', capture)
-    monkeypatch.setattr(watcher, 'press', lambda ws, n, key: pressed.append(key))
-    watcher.luna_connect(None, 1)
+    monkeypatch.setattr(watcher, 'press', lambda ws, key: pressed.append(key))
+    watcher.luna_connect(None)
     assert pressed == []
 
 
@@ -31,7 +31,7 @@ def test_latest_failed_attempt_replaces_old_success(watcher, monkeypatch, tmp_pa
     def failure(*a):
         raise watcher.SessionError('private-value-must-not-appear')
     monkeypatch.setattr(watcher, 'luna_connect', failure)
-    result, _ = watcher.connect_round(None, 1, ['luna'])
+    result = watcher.connect_round(None, ['luna'])
     assert result.evidence == 'UNKNOWN'
     assert watcher.last_attempt()['reason'] == 'command_failed'
     assert 'private-value' not in log.read_text()
@@ -109,7 +109,7 @@ def test_pointer_setup_change_prevents_button(watcher, monkeypatch, tmp_path, ch
             sent.append(content)
     monkeypatch.setattr(watcher, 'call', pointer)
     monkeypatch.setattr(watcher, 'secure_connect', lambda *a: Pointer())
-    watcher.press(None, 1, 'ENTER')
+    watcher.press(None, 'ENTER')
     assert sent == []
 
 
@@ -135,7 +135,7 @@ def test_menu_respects_changes_during_waits(watcher, monkeypatch, tmp_path, chan
             sent.append(content)
     monkeypatch.setattr(watcher.time, 'sleep', sleep)
     monkeypatch.setattr(watcher, 'secure_connect', lambda *a: Pointer())
-    watcher.menu_connect(None, 1)
+    watcher.menu_connect(None)
     assert not any('name:EXIT' in content for content in sent)
     if change == 'output_during_launch':
         assert sent == []
@@ -146,18 +146,22 @@ def test_pause_during_final_route_read_prevents_write(watcher, monkeypatch, tmp_
     writes = []
     monkeypatch.setattr(watcher, 'PAUSE_FILE', pause)
     monkeypatch.setattr(watcher.time, 'sleep', lambda *a: None)
-    monkeypatch.setattr(watcher, 'popup_state', lambda *a: 'ABSENT')
-    def output(ws, n):
-        if n == 4:  # final read in luna_connect(ws, 1)
+    polls = []
+    def popup(ws):
+        polls.append(1)
+        return 'ABSENT'
+    monkeypatch.setattr(watcher, 'popup_state', popup)
+    def output(ws):
+        if len(polls) == 8:  # the popup wait is over: this is the final route read
             pause.touch()
         return 'tv_speaker'
-    def call(ws, n, uri, payload=None):
+    def call(ws, uri, payload=None):
         if uri.endswith('changeSoundOutput'):
             writes.append(uri)
         return json.dumps({'payload': {'alertId': 'test'}})
     monkeypatch.setattr(watcher, 'sound_output', output)
     monkeypatch.setattr(watcher, 'call', call)
-    watcher.luna_connect(None, 1)
+    watcher.luna_connect(None)
     assert writes == []
 
 
