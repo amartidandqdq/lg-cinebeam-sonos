@@ -9,7 +9,6 @@ import importlib.util
 import json
 import os
 import pathlib
-import time
 
 # Broad manifest, copied from the key known to work with the watcher. Narrowing it is untested.
 PERMISSIONS = [
@@ -35,36 +34,22 @@ def load_watcher():
 
 def pair(host, key_file, permissions=None):
     core = load_watcher()
-    core.HOST = host
+    core.validate_config(("LG_HOST",) + core.TLS_SETTINGS, {"LG_HOST": host})
     core.CK_FILE = key_file
-    core.validate_tls_policy()
-    with core.secure_connect(f'wss://{host}:3001/ssap/local') as ws:
+    with core.open_ws() as ws:
         if key_file.exists():
             core.register(ws, core.read_key())
             return 'Existing key accepted; unchanged.'
         payload = {'forcePairing': False, 'pairingType': 'PROMPT',
                    'manifest': {'manifestVersion': 1, 'appVersion': '1.1',
                                 'permissions': permissions if permissions is not None else PERMISSIONS}}
-        ws.send(json.dumps({'type': 'register', 'id': 'r', 'payload': payload}))
         print('Accept the pairing prompt on the projector within 60 seconds.')
-        deadline = time.monotonic() + 60
-        for _ in range(64):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            message = json.loads(ws.recv(timeout=remaining))
-            if message.get('type') == 'error':
-                raise core.SessionError('registration_refused')
-            if message.get('type') == 'registered':
-                key = message.get('payload', {}).get('client-key')
-                if not isinstance(key, str) or not key:
-                    raise core.SessionError('registration_invalid')
-                key_file.parent.mkdir(parents=True, exist_ok=True)
-                descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
-                    stream.write(key)
-                return 'Paired. Key saved privately.'
-        raise core.SessionError('registration_timeout')
+        key = core.handshake(ws, payload, 60)
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+        stream.write(key)
+    return 'Paired. Key saved privately.'
 
 
 if __name__ == '__main__':

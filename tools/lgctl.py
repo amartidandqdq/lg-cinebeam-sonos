@@ -3,6 +3,7 @@ import json
 import pathlib
 import ssl
 import sys
+import urllib.request
 
 from websockets.sync.client import connect
 
@@ -32,6 +33,23 @@ def call(ws, uri, payload=None, i=[0]):
 
 def output(ws):
     return call(ws, "ssap://audio/getStatus")["volumeStatus"]["soundOutput"]
+
+
+def luna(ws, uri, params):
+    """luna://<uri> through a createAlert whose close handler is the call; returns both replies."""
+    target = {"uri": "luna://" + uri, "params": params}
+    created = call(ws, "ssap://system.notifications/createAlert", {
+        "message": " ", "buttons": [{"label": "", "onClick": target["uri"], "params": params}],
+        "onclose": target, "onfail": target})
+    closed = None
+    if created.get("alertId"):
+        closed = call(ws, "ssap://system.notifications/closeAlert", {"alertId": created["alertId"]})
+    return created, closed
+
+
+def screenshot(ws, path):
+    uri = call(ws, "ssap://tv/executeOneShot")["imageUri"]
+    pathlib.Path(path).write_bytes(urllib.request.urlopen(uri, context=ctx, timeout=10).read())
 
 
 if __name__ == "__main__":

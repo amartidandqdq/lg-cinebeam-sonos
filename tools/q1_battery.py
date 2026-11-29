@@ -42,26 +42,29 @@ def main():
     parser.add_argument("--bt", default=None, help="default: SONOS_BT env")
     args = parser.parse_args()
 
+    flags = {"LG_HOST": args.host, "SONOS_BT": args.bt}
     watcher = load_watcher()
-    watcher.validate_config()  # same env contract as the service; exits with a clean error
-    probe = watcher.RootProbe(args.host or watcher.HOST, watcher.ROOT_SSH_KEY, watcher.ROOT_KNOWN_HOSTS)
-    if not probe.probe():
-        print(json.dumps({"error": "root_unavailable", "detail": probe.reason_detail}), file=sys.stderr)
+    try:
+        watcher.validate_config(overrides={name: text for name, text in flags.items() if text})
+    except ValueError as exc:
+        print(json.dumps({"error": "config_invalid", "detail": str(exc)}), file=sys.stderr)
+        return 2
+    try:
+        probe = watcher.ready_root_probe()
+    except watcher.RootError as exc:
+        print(json.dumps({"error": exc.reason, "detail": exc.detail}), file=sys.stderr)
         return 2
 
-    replies = watcher.q1_battery(probe, watcher.SONOS_BT)
-    report = {"bt": watcher.SONOS_BT, "verdict": watcher.q1_verdict(replies),
-              "replies": watcher.q1_masked(replies)}
+    report = watcher.q1_report(probe)
     if args.repair:
-        if replies["a2dp_getStatus"].get("returnValue"):
+        if report["replies"]["a2dp_getStatus"].get("returnValue"):
             report["repair"] = "skipped: link is already up"
         else:
-            connect = probe.luna("luna://com.webos.service.bluetooth2/a2dp/connect",
-                                 {"address": watcher.SONOS_BT}, t=15)
+            connect = probe.connect_reply()
             report["repair"] = {"connect": watcher.q1_masked({"connect": connect})["connect"],
                                 "link_after": probe.link_status(),
                                 "note": ("131 already connected or returnValue true: check link_after"
-                                         if connect.get("returnValue") or connect.get("errorCode") == 131
+                                         if watcher.connect_accepted(connect)
                                          else "connect refused or failed; link_after recorded as evidence")}
     print(json.dumps(report, indent=1, sort_keys=True))
     return 0

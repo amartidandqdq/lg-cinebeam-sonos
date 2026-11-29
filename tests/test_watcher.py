@@ -25,7 +25,6 @@ def test_failures_must_be_consecutive(watcher):
 
 def test_first_round_after_power_on_may_replay_menu(watcher, monkeypatch):
     monkeypatch.setattr(watcher, "MENU_FALLBACK", True)
-    monkeypatch.setattr(watcher, "MENU_PROFILE", "hu710qke-webos24")
     assert watcher.methods_for(failed_rounds=0, adopted=False) == ["luna", "luna", "menu"]
 
 
@@ -39,7 +38,12 @@ def test_retry_delays_are_bounded(watcher):
     assert delays == [15, 120, 600, 1800, None]
 
 
-@pytest.mark.parametrize("addr", ["", "aa:bb:cc:00:00:a9", "C4:38:75:1C:7D:AA".lower() + "x", "c4-38-75-1c-7d-a9"])
+def test_retry_delays_are_logged_in_readable_units(watcher):
+    assert watcher.fmt_delay(15) == "15 s"
+    assert watcher.fmt_delay(600) == "10 min"
+
+
+@pytest.mark.parametrize("addr", ["", "aa:bb:cc:00:00:a9", "12:34:56:78:9a:bcx", "12-34-56-78-9a-bc"])
 def test_validate_bt_rejects_unset_placeholder_and_malformed(watcher, addr):
     with pytest.raises(ValueError):
         watcher.validate_bt(addr)

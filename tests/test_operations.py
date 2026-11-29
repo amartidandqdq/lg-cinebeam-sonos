@@ -1,5 +1,6 @@
 import importlib.util
 import pathlib
+import sys
 
 import pytest
 
@@ -15,6 +16,20 @@ def test_invalid_configuration_has_clean_error(watcher, monkeypatch, name, value
         watcher.validate_config()
 
 
+@pytest.mark.parametrize('name', ['LINK_POLL', 'LINK_POLL_CALM', 'LINK_POLL_HOT', 'WARMUP'])
+def test_invalid_number_exits_cleanly_instead_of_crashing_at_import(monkeypatch, capsys, name):
+    monkeypatch.setenv(name, 'abc')
+    monkeypatch.setenv('SONOS_BT', '12:34:56:78:9a:bc')
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    source = pathlib.Path(__file__).resolve().parents[1]/'watcher/sonos-watcher.py'
+    spec = importlib.util.spec_from_file_location('fresh_watcher', source)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    monkeypatch.setattr(sys, 'argv', ['sonos-watcher.py', '--diagnose'])
+    assert fresh.cli() == 2
+    assert 'Traceback' not in capsys.readouterr().err
+
+
 def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):
     class Socket:
         closed = False
@@ -26,11 +41,10 @@ def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):
     key.chmod(0o600)
     monkeypatch.setattr(watcher, 'ROOT_MODE', 'ssap')  # hermetic: root layer is tested separately
     monkeypatch.setattr(watcher, 'CK_FILE', key)
-    monkeypatch.setattr(watcher, 'PAUSE_FILE', tmp_path/'paused')
     monkeypatch.setattr(watcher, 'reachable', lambda: True)
     monkeypatch.setattr(watcher, 'open_ws', lambda: socket)
     monkeypatch.setattr(watcher, 'register', lambda ws, key: None)
-    monkeypatch.setattr(watcher, 'sound_output', lambda ws, n: 'bt_soundbar')
+    monkeypatch.setattr(watcher, 'sound_output', lambda ws: 'bt_soundbar')
     monkeypatch.setattr(watcher, 'connect_round', lambda *a: pytest.fail('diagnostic mutated audio'))
     result = watcher.diagnose()
     assert result['evidence'] == 'BT_ROUTE_SELECTED'
@@ -39,9 +53,8 @@ def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):
     assert socket.closed
 
 
-def test_pause_resume_only_changes_control_file(watcher, monkeypatch, tmp_path):
-    control = tmp_path/'paused'
-    monkeypatch.setattr(watcher, 'PAUSE_FILE', control)
+def test_pause_resume_only_changes_control_file(watcher, monkeypatch):
+    control = watcher.PAUSE_FILE
     watcher.set_paused(True)
     assert control.exists()
     watcher.set_paused(False)

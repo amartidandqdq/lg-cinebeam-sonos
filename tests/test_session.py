@@ -32,11 +32,35 @@ def test_registration_ignores_prompt_then_requires_registered(watcher):
     assert len(ws.sent) == 1
 
 
+def test_every_request_gets_its_own_id_so_a_late_reply_is_never_taken_for_a_newer_one(watcher):
+    class Late(WS):
+        """Replies to each request with its own id; the test injects a stale reply before the second call."""
+        def __init__(self):
+            super().__init__([])
+            self.replies = []
+
+        def send(self, message):
+            super().send(message)
+            self.replies.append({'id': self.sent[-1]['id'], 'payload': {'n': len(self.sent)}})
+
+        def recv(self, timeout=None):
+            return json.dumps(self.replies.pop(0))
+
+    ws = Late()
+    first = json.loads(watcher.call(ws, 'ssap://audio/getStatus'))
+    ws.replies.insert(0, {'id': ws.sent[-1]['id'], 'payload': {'n': 'stale'}})
+    second = json.loads(watcher.call(ws, 'ssap://audio/getStatus'))
+    assert (first['payload']['n'], second['payload']['n']) == (1, 2)
+    assert ws.sent[0]['id'] != ws.sent[1]['id']
+
+
 def test_call_bounds_unrelated_messages(watcher, monkeypatch):
     clock = iter([0, 1, 3, 6])
     monkeypatch.setattr(watcher.time, 'monotonic', lambda: next(clock))
+    ws = WS([{'id': 'other'}] * 10)
     with pytest.raises(watcher.SessionError, match='timeout'):
-        watcher.call(WS([{'id': 'other'}] * 10), 1, 'ssap://audio/getStatus', t=5)
+        watcher.call(ws, 'ssap://audio/getStatus', t=5)
+    assert [m['uri'] for m in ws.sent] == ['ssap://audio/getStatus']
 
 
 @pytest.mark.parametrize('url', ['https://outside.invalid/a', 'file:///etc/passwd',

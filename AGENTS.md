@@ -1,11 +1,11 @@
 # lg-cinebeam-sonos — fiche projet et consignes agents
 
-> Dernière mise à jour de la fiche : 2026-11-27
+> Dernière mise à jour de la fiche : 2026-11-29
 
 ## Fiche projet
 
 - **À quoi ça sert** : Un petit programme qui rebranche la barre de son Sonos en Bluetooth quand le projecteur LG CineBeam se rallume. Il marche avec ou sans accès administrateur (« root ») au projecteur.
-- **État au 2026-11-27** : Version 0.5.1. Le service `sonos-watcher` est actif sur le m720q, avec le même code que le dépôt. Le journal note des reconnexions Bluetooth jusqu'au 25 novembre (cela ne prouve pas que le son sort). Les 142 tests automatiques passent. Le fichier `~/sonos-watcher/VERSION` affiche encore 0.3.2 : ne pas s'y fier.
+- **État au 2026-11-29** : Version 0.5.1 en service sur le m720q. Une branche `untangle/2026-11-29` réorganise le code sans changer son comportement, et corrige quelques défauts (voir `CHANGELOG.md`, section Unreleased). Elle n'est pas encore déployée : le service tourne toujours avec l'ancien code. Les 163 tests automatiques passent sur cette branche. Le fichier `~/sonos-watcher/VERSION` affiche encore 0.3.2 : ne pas s'y fier. Attention : les anciens tests écrivaient de fausses lignes de tentative dans le vrai journal `~/sonos-watcher/watcher.log` ; ce défaut est corrigé, mais des lignes du 29 novembre y restent.
 - **Fichiers clés** :
   - `watcher/sonos-watcher.py` : le programme principal
   - `watcher/sonos-watcher.service` et `watcher/watcher.env.example` : le service et le modèle de réglages
@@ -21,6 +21,8 @@
 - **Liens** : projecteur LG CineBeam (HU710QKE), barre Sonos Arc Ultra, machine m720q (fait tourner le service). Dossiers voisins : `lg-cinebeam-sonos-campaign` (essais répétés d'extinction et rallumage), `cinebeam-projector` (accès root du projecteur).
 - **En attente** :
   - Essais sur le matériel ([ticket #11](https://github.com/amartidandqdq/lg-cinebeam-sonos/issues/11)) : 30 cycles réussis d'affilée, 48 h sans interruption, vérification stricte du certificat, droits d'appairage minimaux
+  - Relire et déployer la branche `untangle/2026-11-29` (pas encore poussée sur GitHub)
+  - Nettoyer à la main les fausses lignes de test du 29 novembre dans `~/sonos-watcher/watcher.log`
   - Deux mises à jour de dépendances proposées automatiquement : PR #19 (websockets) et #21 (ruff)
 
 ## Règle d'auto-mise-à-jour (obligatoire)

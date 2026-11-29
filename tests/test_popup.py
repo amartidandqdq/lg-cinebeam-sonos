@@ -35,7 +35,7 @@ def test_single_matching_pixels_are_not_enough(watcher):
 def test_corrupt_screenshot_never_confirms(watcher, monkeypatch):
     monkeypatch.setattr(watcher, 'screenshot_bytes', lambda uri: b'not an image')
     monkeypatch.setattr(watcher, 'call', lambda *a: '{"payload":{"imageUri":"https://invalid/"}}')
-    assert watcher.popup_state(None, 1) == 'UNKNOWN'
+    assert watcher.popup_state(None) == 'UNKNOWN'
 
 
 def test_valid_screenshot_confirms_focus(watcher, monkeypatch, popup_image):
@@ -43,10 +43,13 @@ def test_valid_screenshot_confirms_focus(watcher, monkeypatch, popup_image):
     popup_image.save(content, format='PNG')
     monkeypatch.setattr(watcher, 'screenshot_bytes', lambda uri: content.getvalue())
     monkeypatch.setattr(watcher, 'call', lambda *a: '{"payload":{"imageUri":"https://invalid/"}}')
-    assert watcher.popup_state(None, 1) == 'YES_FOCUSED'
+    assert watcher.popup_state(None) == 'YES_FOCUSED'
 
 
 def test_unknown_firmware_disables_menu(watcher, monkeypatch):
-    monkeypatch.setattr(watcher, 'MENU_FALLBACK', True)
-    monkeypatch.setattr(watcher, 'MENU_PROFILE', 'unknown')
-    assert watcher.methods_for(0, False) == ['luna', 'luna']
+    monkeypatch.setenv('SONOS_BT', '12:34:56:78:9a:bc')
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    monkeypatch.setenv('MENU_FALLBACK', '1')
+    monkeypatch.setenv('MENU_PROFILE', 'unknown')
+    with pytest.raises(ValueError, match='MENU_PROFILE'):
+        watcher.validate_config()

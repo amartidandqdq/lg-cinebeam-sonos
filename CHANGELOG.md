@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — 2026-11-29 (untangle)
+- Fix: `--diagnose` ignored root attempts in `last_attempt` (its regex only knew `luna|menu`).
+- Fix: an invalid number in `LINK_POLL`, `LINK_POLL_CALM`, `LINK_POLL_HOT` or `WARMUP` crashed
+  with a traceback at import; every setting is now read and checked only by `validate_config()`,
+  which exits cleanly (exit 2), also for `pair.py` and `q1_battery.py`.
+- Fix: the root path wrote the route even when the user had paused the watcher or picked
+  another output during the connect; it now uses the same check as every other mutation.
+- Fix: a retried remote-control press could reuse an SSAP request id; `call()` now owns a
+  never-reused id counter.
+- Fix: a stalled snoop copy (`scp`) during `--q1-capture` raised instead of keeping the JSON.
+- Fix: tests wrote fake attempts into the real `~/sonos-watcher/watcher.log`; they now use a
+  private directory.
+- Fix: `tools/q1_battery.py --bt` was ignored (the battery always used `SONOS_BT`) and `--host`
+  skipped validation; both flags now go through the watcher's validation, errors exit 2 cleanly.
+- Fix: `pair.py <host>` used the host without the `LG_HOST` checks (a URL reached the
+  connection); it is now validated like `LG_HOST` and an invalid host exits 2 before connecting.
+- Refactor, same behaviour and same log lines: one settings table, one "may audio change"
+  check, `RootProbe` owns its failures and SSH options, `main()` delegates warmup, link cadence,
+  link state and Q1 decisions, one a2dp/connect acceptance rule (shared with `q1_battery.py`), one root-probe constructor
+  (`--q1-capture` and `q1_battery.py` share the probe-or-fail step; `--q1-capture` with root
+  down now reports `RootError` instead of `SessionError`, same exit 2), `pair.py` shares the watcher's registration, debug tools share `lgctl`.
+
 ## 0.5.1 — 2026-11-09
 - Fix (user-reported): the connect popup does not dismiss by itself — the root path now runs
   the same popup confirmation as the SSAP path (extracted as `confirm_popup()`, shared by
