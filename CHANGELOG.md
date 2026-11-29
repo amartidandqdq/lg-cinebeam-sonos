@@ -15,8 +15,8 @@
 - Fix: `tools/q1_battery.py --bt` was ignored (the battery always used `SONOS_BT`) and `--host`
   skipped validation; both flags now go through the watcher's validation, errors exit 2 cleanly.
 - Refactor, same behaviour and same log lines: one settings table, one "may audio change"
-  check, `RootProbe` owns its failures and SSH options, `main()` delegates warmup, link cadence
-  and Q1 decisions, `pair.py` shares the watcher's registration, debug tools share `lgctl`.
+  check, `RootProbe` owns its failures and SSH options, `main()` delegates warmup, link cadence,
+  link state and Q1 decisions, one a2dp/connect acceptance rule (shared with `q1_battery.py`), `pair.py` shares the watcher's registration, debug tools share `lgctl`.
 
 ## 0.5.1 — 2026-11-09
 - Fix (user-reported): the connect popup does not dismiss by itself — the root path now runs

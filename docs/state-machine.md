@@ -81,7 +81,8 @@ clarifying behavior.
 
 When `ROOT_MODE` selects the root transport and the SSH probe succeeds, the loop also reads
 the **real A2DP link** (`a2dp/getStatus`) on an adaptive cadence (`LinkCadence`) and feeds
-`Recovery.on_link()`, which returns True when a Q1 evidence capture must start:
+`Recovery.on_link()`, which says whether a Q1 evidence capture must start and whether the
+link state changed (a transition for the cadence):
 
 - **Cadence:** hot (`LINK_POLL_HOT`, 30 s) for `LINK_HOT_WINDOW` (15 min) after any route or
   link transition, on WebSocket restore, and after the route settles; calm (`LINK_POLL_CALM`,
