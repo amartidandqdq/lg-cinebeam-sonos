@@ -12,6 +12,8 @@
 - Fix: a stalled snoop copy (`scp`) during `--q1-capture` raised instead of keeping the JSON.
 - Fix: tests wrote fake attempts into the real `~/sonos-watcher/watcher.log`; they now use a
   private directory.
+- Fix: `tools/q1_battery.py --bt` was ignored (the battery always used `SONOS_BT`) and `--host`
+  skipped validation; both flags now go through the watcher's validation, errors exit 2 cleanly.
 - Refactor, same behaviour and same log lines: one settings table, one "may audio change"
   check, `RootProbe` owns its failures and SSH options, `main()` delegates warmup, link cadence
   and Q1 decisions, `pair.py` shares the watcher's registration, debug tools share `lgctl`.
