@@ -37,6 +37,15 @@ def test_latest_failed_attempt_replaces_old_success(watcher, monkeypatch, tmp_pa
     assert 'private-value' not in log.read_text()
 
 
+def test_latest_root_attempt_is_reported(watcher, monkeypatch, tmp_path):
+    log = tmp_path/'watcher.log'
+    log.write_text('attempt=1 method=luna evidence=FAILED reason=output_rolled_back\n'
+                   'attempt=1 method=root evidence=BT_ROUTE_STABLE reason=identity_and_audio_unverified\n')
+    monkeypatch.setattr(watcher, 'LOG_FILE', log)
+    assert watcher.last_attempt() == {'attempt': '1', 'method': 'root', 'evidence': 'BT_ROUTE_STABLE',
+                                      'reason': 'identity_and_audio_unverified'}
+
+
 def test_screenshot_total_deadline_rejects_slow_body(watcher, monkeypatch):
     clock = [0.0]
     monkeypatch.setattr(watcher.time, 'monotonic', lambda: clock[0])

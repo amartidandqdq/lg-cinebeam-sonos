@@ -1070,7 +1070,7 @@ def last_attempt():
             stream.seek(max(0, LOG_FILE.stat().st_size - 65536))
             lines = stream.read(65536).decode("utf-8", errors="replace").splitlines()
         for line in reversed(lines):
-            match = re.search(r"attempt=(\d+) method=(luna|menu) evidence=([A-Z_]+) reason=([a-z_]+)", line)
+            match = re.search(r"attempt=(\d+) method=([a-z]+) evidence=([A-Z_]+) reason=([a-z_]+)", line)
             if match:
                 return dict(zip(("attempt", "method", "evidence", "reason"), match.groups()))
     except OSError:
