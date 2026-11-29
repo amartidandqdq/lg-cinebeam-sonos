@@ -512,6 +512,7 @@ def test_connect_bt_treats_131_as_noop_and_other_as_error(probe, watcher, monkey
 
 def test_root_connect_writes_route_only_when_needed(probe, watcher, monkeypatch):
     calls = []
+    monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
     monkeypatch.setattr(probe, "connect_bt", lambda: calls.append("connect"))
     monkeypatch.setattr(probe, "set_route", lambda: calls.append("route"))
     monkeypatch.setattr(watcher, "confirm_popup", lambda ws: calls.append("popup"))
