@@ -17,24 +17,20 @@ def test_existing_pair_key_is_never_replaced_on_refusal(pair, tmp_path, monkeypa
     key = tmp_path/'client-key.txt'
     key.write_text('private-existing-key')
     key.chmod(0o600)
+    core = pair.load_watcher()
     class Socket:
         def __enter__(self):
             return self
         def __exit__(self, *args):
             pass
-    class Core:
-        SessionError = RuntimeError
-        TLS_SETTINGS = ()
-        def validate_config(self, names, overrides):
+        def send(self, content):
             pass
-        def open_ws(self):
-            return Socket()
-        def read_key(self):
-            return key.read_text()
-        def register(self, ws, saved):
-            raise RuntimeError('registration_refused')
-    monkeypatch.setattr(pair, 'load_watcher', lambda: Core())
-    with pytest.raises(RuntimeError):
+        def recv(self, timeout):
+            return '{"type":"error"}'
+    monkeypatch.setattr(core, 'open_ws', Socket)
+    monkeypatch.setattr(pair, 'load_watcher', lambda: core)
+    monkeypatch.setenv('ALLOW_INSECURE_TLS', '1')
+    with pytest.raises(core.SessionError):
         pair.pair('192.0.2.2', key)
     assert key.read_text() == 'private-existing-key'
 
