@@ -15,6 +15,15 @@ def watcher():
 
 
 @pytest.fixture(autouse=True)
+def private_files(watcher, monkeypatch, tmp_path):
+    """Never touch the real ~/sonos-watcher: its watcher.log is read by --diagnose and by the
+    campaign, its pause flag stops the service."""
+    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "watcher.log")
+    monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
+    monkeypatch.setattr(watcher, "CK_FILE", tmp_path / "client-key.txt")
+
+
+@pytest.fixture(autouse=True)
 def default_settings(watcher, monkeypatch):
     """Start every test from the default settings with none in the environment; validate_config()
     writes module globals, so they are restored after each test."""
