@@ -5,9 +5,7 @@ import pytest
 def test_service_restart_on_running_projector_never_presses_remote_keys(sim):
     sim["start_cycle"] = False
     sim["connect_works"] = False
-    calls = sim["run"]()
-    assert "menu" not in calls
-    assert calls == []
+    assert sim["run"]() == []
 
 
 def test_fresh_power_on_replays_menu_once_then_luna_only_retries(sim):

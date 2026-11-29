@@ -4,11 +4,16 @@ import pathlib
 import pytest
 
 
-def test_existing_pair_key_is_never_replaced_on_refusal(tmp_path, monkeypatch):
+@pytest.fixture
+def pair():
     source = pathlib.Path(__file__).resolve().parents[1]/'tools/pair.py'
     spec = importlib.util.spec_from_file_location('pair_tool', source)
-    pair = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pair)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_existing_pair_key_is_never_replaced_on_refusal(pair, tmp_path, monkeypatch):
     key = tmp_path/'client-key.txt'
     key.write_text('private-existing-key')
     key.chmod(0o600)
@@ -36,11 +41,7 @@ def test_existing_pair_key_is_never_replaced_on_refusal(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('env,error', [({}, 'TLS requires'),
                                        ({'ALLOW_INSECURE_TLS': '1', 'TLS_FINGERPRINT': 'abc'}, 'TLS_FINGERPRINT')])
-def test_pairing_applies_the_environment_tls_policy_before_connecting(tmp_path, monkeypatch, env, error):
-    source = pathlib.Path(__file__).resolve().parents[1]/'tools/pair.py'
-    spec = importlib.util.spec_from_file_location('pair_tool', source)
-    pair = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pair)
+def test_pairing_applies_the_environment_tls_policy_before_connecting(pair, tmp_path, monkeypatch, env, error):
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=error):
@@ -53,11 +54,7 @@ def test_pairing_applies_the_environment_tls_policy_before_connecting(tmp_path, 
     (['[]'], None),
     (['not json'], None),
 ])
-def test_new_pairing_saves_only_a_granted_key(tmp_path, monkeypatch, replies, saved):
-    source = pathlib.Path(__file__).resolve().parents[1]/'tools/pair.py'
-    spec = importlib.util.spec_from_file_location('pair_tool', source)
-    pair = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pair)
+def test_new_pairing_saves_only_a_granted_key(pair, tmp_path, monkeypatch, replies, saved):
     core = pair.load_watcher()
     class Socket:
         def __enter__(self):

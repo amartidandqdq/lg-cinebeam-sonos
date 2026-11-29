@@ -55,9 +55,6 @@ def test_screenshot_total_deadline_rejects_slow_body(watcher, monkeypatch):
             return False
         def getheader(self, name):
             return None
-        def read(self, size):
-            clock[0] += 28
-            return b'data'
         def read1(self, size):
             clock[0] += 7
             return b'x'
@@ -81,7 +78,7 @@ def test_screenshot_total_deadline_rejects_slow_body(watcher, monkeypatch):
         def close(self):
             pass
     monkeypatch.setattr(watcher.http.client, 'HTTPConnection', Connection)
-    with pytest.raises((TimeoutError, watcher.SessionError)):
+    with pytest.raises(TimeoutError, match='total deadline'):
         watcher._download_screenshot('http://192.168.1.2:3000/image')
 
 

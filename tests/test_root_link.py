@@ -12,6 +12,36 @@ def probe(watcher, monkeypatch):
     return watcher.RootProbe("192.0.2.1", "/dev/null", "/dev/null")
 
 
+@pytest.fixture
+def fake_probe(watcher):
+    class FakeProbe(watcher.RootProbe):
+        """The real RootProbe with scripted reads instead of ssh: root up, link connected, any other
+        root command fails as an unreachable ssh would."""
+
+        def __init__(self, next_uptime=500.0):
+            super().__init__("192.0.2.1", "/dev/null", "/dev/null")
+            self.available, self.reason = True, "ok"
+            self.last_uptime = 1000.0  # pre-outage sample
+            self._next = next_uptime
+
+        def probe(self):
+            self.uptime()  # like the real probe: a successful probe includes an uptime read
+            self.available = True
+            return True
+
+        def uptime(self):
+            return self._next
+
+        def link_status(self):
+            self.link_detail = {"connected": True}
+            return "connected"
+
+        def _run(self, remote, timeout):
+            raise watcher.RootError("ssh_failed")
+
+    return FakeProbe
+
+
 def canned(stdout, rc=0):
     def run(cmd, capture_output=True, timeout=None, check=False):
         return subprocess.CompletedProcess(cmd, rc, stdout, b"")
@@ -165,24 +195,9 @@ def test_root_diagnose_is_inert_in_ssap(watcher, monkeypatch):
     assert watcher.root_diagnose() == {"mode": "ssap", "available": False}
 
 
-def test_root_diagnose_reports_all_layers(watcher, monkeypatch):
-    class FakeProbe:
-        def __init__(self, *args):
-            self.available, self.reason, self.reason_detail = False, "ok", ""
-            self.link_detail = {"connected": True}
-
-        def probe(self):
-            self.available = True
-            return True
-
-        def link_status(self):
-            return "connected"
-
-        def uptime(self):
-            return 123.0
-
+def test_root_diagnose_reports_all_layers(watcher, monkeypatch, fake_probe):
     monkeypatch.setattr(watcher, "ROOT_MODE", "root")
-    monkeypatch.setattr(watcher, "RootProbe", FakeProbe)
+    monkeypatch.setattr(watcher, "RootProbe", lambda *a: fake_probe(123.0))
     info = watcher.root_diagnose()
     assert info["available"] and info["luna"] == "ok" and info["uptime"] == 123.0
     assert info["link"]["state"] == "connected"
@@ -227,32 +242,10 @@ def test_q1_verdict_106_with_adapter_down(watcher):
 
 # --- step 2: /proc/uptime decides blip vs reboot before the warmup ---
 
-class FakeProbe:
-    def __init__(self, next_uptime):
-        self.available, self.reason, self.reason_detail = True, "ok", ""
-        self.link_detail = {}
-        self.last_uptime = 1000.0  # reference d'avant la coupure (pre-outage sample)
-        self._next = next_uptime
 
-    def probe(self):
-        self.uptime()  # like the real probe: a successful probe includes an uptime read
-        self.available = True
-        return True
-
-    def uptime(self):
-        return self._next
-
-    def link_status(self):
-        self.link_detail = {"connected": True}
-        return "connected"
-
-    def lost(self, exc):
-        self.available, self.reason, self.reason_detail = False, exc.reason, str(exc)
-
-
-def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):
+def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch, fake_probe):
     monkeypatch.setenv("ROOT_MODE", "auto")
-    monkeypatch.setattr(watcher, "RootProbe", lambda *a: FakeProbe(1060.0))
+    monkeypatch.setattr(watcher, "RootProbe", lambda *a: fake_probe(1060.0))
     sim["start_cycle"] = False
     sim["script"] = [False] * 4 + [True]  # confirmed outage then return: no reboot
     sim["run"]()
@@ -261,9 +254,9 @@ def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):
     assert "coupure reseau sans reboot, warmup saute" in log
 
 
-def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch):
+def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch, fake_probe):
     monkeypatch.setenv("ROOT_MODE", "auto")
-    monkeypatch.setattr(watcher, "RootProbe", lambda *a: FakeProbe(40.0))  # uptime restarted
+    monkeypatch.setattr(watcher, "RootProbe", lambda *a: fake_probe(40.0))  # uptime restarted
     sim["start_cycle"] = False
     sim["script"] = [False] * 4 + [True]
     sim["run"]()
@@ -272,10 +265,10 @@ def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch):
     assert "warmup saute" not in log
 
 
-# --- review 0.4.0 fixes: B1 re-probe, B2 capture cap, M2 clean cli, M3 spawn safety ---
+# --- root re-evaluation at power-on, Q1 capture cap and safety ---
 
-def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch):
-    class FlakyStartup(FakeProbe):
+def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch, fake_probe):
+    class FlakyStartup(fake_probe):
         def __init__(self):
             super().__init__(500.0)
             self.probe_calls = 0
@@ -298,8 +291,8 @@ def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch):
     assert "warmup" in log
 
 
-def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch):
-    class FlakyUptime(FakeProbe):
+def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch, fake_probe):
+    class FlakyUptime(fake_probe):
         def __init__(self):
             super().__init__(500.0)
             self.uptime_calls = 0
@@ -330,7 +323,7 @@ def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch):
     assert p.available is True
 
 
-def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
+def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch, fake_probe):
     spawns = []
     monkeypatch.setattr(watcher, "spawn_q1_capture", lambda state: spawns.append(state))
     monkeypatch.setattr(watcher, "root_connect", lambda *a: None)
@@ -339,7 +332,7 @@ def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
                         lambda ws: watcher.RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified",
                                                        "bt_soundbar"))
 
-    class FlapProbe(FakeProbe):
+    class FlapProbe(fake_probe):
         def __init__(self):
             super().__init__(500.0)
             self.n = 0
@@ -383,12 +376,8 @@ def test_spawn_q1_capture_happy_path(watcher, monkeypatch):
     assert "capture Q1" in watcher.LOG_FILE.read_text()
 
 
-def test_cli_q1_capture_failure_is_clean(watcher, monkeypatch, tmp_path, capsys):
-    class HalfDeadProbe:
-        def __init__(self, *args):
-            self.available, self.reason, self.reason_detail = True, "ok", ""
-            self.link_detail = {}
-
+def test_cli_q1_capture_failure_is_clean(watcher, monkeypatch, tmp_path, capsys, fake_probe):
+    class HalfDeadProbe(fake_probe):
         def probe(self):
             self.available = True
             return True
@@ -396,7 +385,7 @@ def test_cli_q1_capture_failure_is_clean(watcher, monkeypatch, tmp_path, capsys)
         def uptime(self):
             raise watcher.RootError("ssh_failed", "boom")
 
-    monkeypatch.setattr(watcher, "RootProbe", HalfDeadProbe)
+    monkeypatch.setattr(watcher, "RootProbe", lambda *a: HalfDeadProbe())
     monkeypatch.setenv("ROOT_MODE", "root")
     monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")
     monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
@@ -437,12 +426,12 @@ def test_luna_bad_json_redacts_key_material(probe, watcher, monkeypatch):
     assert "redacted" in str(exc.value)
 
 
-# --- adaptive polling (step 4 option c): calm 300 s when stable, hot 30 s on transitions ---
+# --- adaptive polling: calm 300 s when stable, hot 30 s on transitions ---
 
-def _link_reads(sim, watcher, monkeypatch, states, limit=4000.0):
+def _link_reads(sim, watcher, monkeypatch, fake_probe, states, limit=4000.0):
     reads = []
 
-    class SeqProbe(FakeProbe):
+    class SeqProbe(fake_probe):
         def __init__(self):
             super().__init__(500.0)
             self.n = 0
@@ -470,14 +459,14 @@ def _link_reads(sim, watcher, monkeypatch, states, limit=4000.0):
     return len(reads)
 
 
-def test_calm_regime_polls_slowly_when_stable(sim, watcher, monkeypatch):
-    reads = _link_reads(sim, watcher, monkeypatch, ["connected"])
+def test_calm_regime_polls_slowly_when_stable(sim, watcher, monkeypatch, fake_probe):
+    reads = _link_reads(sim, watcher, monkeypatch, fake_probe, ["connected"])
     # 900 s hot (30 s) after the route settles, then 300 s calm: ~41 reads over 4000 s
     assert reads < 60
 
 
-def test_hot_regime_polls_fast_while_transitions_continue(sim, watcher, monkeypatch):
-    reads = _link_reads(sim, watcher, monkeypatch, ["down", "connected"] * 60)
+def test_hot_regime_polls_fast_while_transitions_continue(sim, watcher, monkeypatch, fake_probe):
+    reads = _link_reads(sim, watcher, monkeypatch, fake_probe, ["down", "connected"] * 60)
     # every read is a transition, the hot regime never expires: ~30 s cadence over 4000 s
     assert reads > 100
 
