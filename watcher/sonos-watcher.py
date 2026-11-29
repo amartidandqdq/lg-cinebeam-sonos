@@ -404,7 +404,7 @@ class Recovery:
         self.link = state
 
     def on_link(self, state):
-        """Enregistre un etat du lien A2DP lu par le root (appele en WATCH sur route cible).
+        """Enregistre un etat du lien A2DP lu par le root alors que la route cible est affichee.
         capture: cette lecture ouvre un episode down/unavailable dont la batterie Q1 doit capturer
         l'evidence tout de suite : l'etat est ephemere (le lien se retablit seul). Une capture par
         episode, au plus Q1_MAX_CAPTURES par allumage, tous episodes confondus.
@@ -439,8 +439,6 @@ class Recovery:
                 log(f"lien A2DP illisible ({state}) — discrimination requise avant toute action")
                 self.link_flag = True
             return
-        if not self.last_bt:
-            return  # route non cible : un lien mort sans route BT est un etat respecte
         self.link_reads += 1
         if self.link_reads < LINK_CONFIRM_READS:
             return
@@ -1416,8 +1414,7 @@ def main():
         if recovery.on_reading(out):
             result = connect_round(ws, recovery.methods(root_up()), probe)
             recovery.on_round(result, time.monotonic())
-        elif (root_up() and recovery.phase is Phase.WATCH and route_kind == "TARGET"
-              and cadence.take(time.monotonic())):
+        elif root_up() and route_kind == "TARGET" and cadence.take(time.monotonic()):
             try:
                 state = probe.link_status()
             except RootError as exc:

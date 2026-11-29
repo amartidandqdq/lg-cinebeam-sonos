@@ -138,12 +138,25 @@ def test_bt_link_lost_needs_confirmation_then_is_flagged_once(rec, watcher):
     assert "lien A2DP retabli" in watcher.LOG_FILE.read_text()
 
 
-def test_link_down_without_target_route_is_respected(rec, watcher):
-    rec.power_on()
-    rec.on_reading("tv_speaker")
-    rec.on_link("down")
-    rec.on_link("down")
-    assert rec.link_flag is False and rec.link_episodes == 0
+@pytest.mark.parametrize("output", ["tv_speaker", "external_arc"])
+def test_dead_link_off_the_target_route_is_never_read(sim, watcher, monkeypatch, fake_probe, output):
+    reads = []
+
+    class DeadLink(fake_probe):
+        def link_report(self):
+            reads.append("down")
+            return {"state": "down"}
+
+    p = DeadLink()
+    monkeypatch.setenv("ROOT_MODE", "auto")
+    monkeypatch.setattr(watcher, "RootProbe", lambda *a: p)
+    monkeypatch.setattr(watcher, "root_connect", lambda *a: None)
+    monkeypatch.setattr(watcher, "spawn_q1_capture", lambda *a: None)
+    sim.update(out=output, connect_works=False, limit=2000.0, start_cycle=False,
+               script=[False] * 4 + [True])
+    sim["run"]()
+    assert reads == []
+    assert "lien A2DP mort" not in watcher.LOG_FILE.read_text()
 
 
 def test_unavailable_106_never_counts_toward_bt_link_lost(rec, watcher):
