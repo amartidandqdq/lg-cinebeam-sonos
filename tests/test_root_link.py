@@ -180,6 +180,13 @@ def test_validate_config_rejects_bad_root_mode(watcher, monkeypatch):
         watcher.validate_config()
 
 
+def test_validate_config_requires_sonos_bt(watcher, monkeypatch):
+    monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
+    monkeypatch.delenv("SONOS_BT", raising=False)
+    with pytest.raises(ValueError, match="^SONOS_BT absent ou invalide"):
+        watcher.validate_config()
+
+
 def test_validate_config_rejects_out_of_range_link_poll(watcher, monkeypatch):
     monkeypatch.setenv("ALLOW_INSECURE_TLS", "1")
     monkeypatch.setenv("SONOS_BT", "12:34:56:78:9a:bc")

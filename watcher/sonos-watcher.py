@@ -80,7 +80,7 @@ def validate_bt(addr):
     """Adresse BT bien formee et pas le placeholder du depot."""
     addr = addr.strip().lower()
     if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", addr) or addr.startswith("aa:bb:cc:"):
-        raise ValueError("SONOS_BT absent ou invalide (attendu aa:bb:cc:dd:ee:ff, voir watcher.env.example)")
+        raise ValueError("absent ou invalide (attendu aa:bb:cc:dd:ee:ff, voir watcher.env.example)")
     return addr
 
 
@@ -165,11 +165,6 @@ def _check_tls(values):
         raise ValueError("TLS requires a verified TLS_FINGERPRINT or explicit ALLOW_INSECURE_TLS=1")
 
 
-def _check_bt(values):
-    if not values["SONOS_BT"]:
-        validate_bt("")
-
-
 def _check_menu(values):
     if values["MENU_FALLBACK"] and values["MENU_PROFILE"] != MEASURED_MENU_PROFILE:
         raise ValueError("MENU_FALLBACK requires the measured MENU_PROFILE")
@@ -180,8 +175,9 @@ def _check_link_poll(values):
         raise ValueError("LINK_POLL_HOT must not exceed LINK_POLL_CALM")
 
 
-CHECKS = ((("SONOS_BT",), _check_bt), (TLS_SETTINGS, _check_tls),
-          (("MENU_FALLBACK", "MENU_PROFILE"), _check_menu), (("LINK_POLL_HOT", "LINK_POLL_CALM"), _check_link_poll))
+CHECKS = ((TLS_SETTINGS, _check_tls), (("MENU_FALLBACK", "MENU_PROFILE"), _check_menu),
+          (("LINK_POLL_HOT", "LINK_POLL_CALM"), _check_link_poll))
+REQUIRED = ("SONOS_BT",)  # no usable default: validated as if set to ""
 
 
 def validate_config(names=tuple(SETTINGS)):
@@ -189,12 +185,11 @@ def validate_config(names=tuple(SETTINGS)):
     values = {}
     for name in names:
         attr, parse = SETTINGS[name]
-        text = os.environ.get(name)
+        text = os.environ.get(name, "" if name in REQUIRED else None)
         try:
             values[attr] = DEFAULTS[name] if text is None else parse(text)
         except ValueError as exc:
-            message = str(exc)
-            raise ValueError(message if message.startswith(name) else f"{name} {message}") from None
+            raise ValueError(f"{name} {exc}") from None
     for needed, check in CHECKS:
         if set(needed) <= set(names):
             check(values)
