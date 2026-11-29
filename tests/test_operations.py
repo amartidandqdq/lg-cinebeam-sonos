@@ -41,7 +41,6 @@ def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):
     key.chmod(0o600)
     monkeypatch.setattr(watcher, 'ROOT_MODE', 'ssap')  # hermetic: root layer is tested separately
     monkeypatch.setattr(watcher, 'CK_FILE', key)
-    monkeypatch.setattr(watcher, 'PAUSE_FILE', tmp_path/'paused')
     monkeypatch.setattr(watcher, 'reachable', lambda: True)
     monkeypatch.setattr(watcher, 'open_ws', lambda: socket)
     monkeypatch.setattr(watcher, 'register', lambda ws, key: None)
@@ -54,9 +53,8 @@ def test_diagnose_does_not_connect_audio(watcher, monkeypatch, tmp_path):
     assert socket.closed
 
 
-def test_pause_resume_only_changes_control_file(watcher, monkeypatch, tmp_path):
-    control = tmp_path/'paused'
-    monkeypatch.setattr(watcher, 'PAUSE_FILE', control)
+def test_pause_resume_only_changes_control_file(watcher, monkeypatch):
+    control = watcher.PAUSE_FILE
     watcher.set_paused(True)
     assert control.exists()
     watcher.set_paused(False)

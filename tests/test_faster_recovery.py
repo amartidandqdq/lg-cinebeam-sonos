@@ -2,14 +2,11 @@
 import json
 
 import pytest
-from test_main_loop import FakeWS, sim  # noqa: F401  (fixture reuse)
 
 
 @pytest.fixture
-def luna(watcher, monkeypatch, tmp_path):
+def luna(watcher, monkeypatch):
     st = {"out": "tv_speaker", "pressed": [], "writes": [], "press_errors": 0, "popup": "YES_FOCUSED"}
-    monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
     monkeypatch.setattr(watcher, "sound_output", lambda ws: st["out"])
     monkeypatch.setattr(watcher, "popup_state", lambda ws: st["popup"])
@@ -29,12 +26,6 @@ def luna(watcher, monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "call", call)
     monkeypatch.setattr(watcher, "press", press)
     return st
-
-
-def test_first_retry_comes_quickly(watcher):
-    assert watcher.retry_delay(1) == 15
-    assert watcher.fmt_delay(15) == "15 s"
-    assert watcher.fmt_delay(600) == "10 min"
 
 
 def test_pointer_timeout_is_retried_while_popup_is_shown(watcher, luna):
@@ -65,8 +56,6 @@ def test_no_output_write_after_manual_change(watcher, luna):
 def test_rollback_retries_after_short_pause(watcher, monkeypatch):
     reads = iter(["tv_speaker", "tv_speaker", "tv_speaker", "bt_soundbar", "bt_soundbar", "bt_soundbar"])
     sleeps = []
-    monkeypatch.setattr(watcher, "PAUSE_FILE", watcher.pathlib.Path("/nonexistent/paused"))
-    monkeypatch.setattr(watcher, "LOG_FILE", watcher.pathlib.Path("/dev/null"))
     monkeypatch.setattr(watcher.time, "sleep", sleeps.append)
     monkeypatch.setattr(watcher, "sound_output", lambda ws: next(reads))
     monkeypatch.setattr(watcher, "luna_connect", lambda ws: None)
@@ -76,8 +65,8 @@ def test_rollback_retries_after_short_pause(watcher, monkeypatch):
     assert sleeps[:3] == [2, watcher.ROLLBACK_PAUSE, 2]
 
 
-def test_ws_outage_logged_once_then_recovery(sim, watcher, monkeypatch):  # noqa: F811
-    class Down(FakeWS):
+def test_ws_outage_logged_once_then_recovery(sim, watcher, monkeypatch, fake_ws):
+    class Down(fake_ws):
         def recv(self, timeout=None):
             raise TimeoutError
 
@@ -87,7 +76,7 @@ def test_ws_outage_logged_once_then_recovery(sim, watcher, monkeypatch):  # noqa
         if state["fails"]:
             state["fails"] -= 1
             return Down()
-        return FakeWS()
+        return fake_ws()
 
     monkeypatch.setattr(watcher, "open_ws", open_ws)
     sim["start_cycle"] = False

@@ -4,15 +4,6 @@ import subprocess
 import sys
 
 import pytest
-from test_main_loop import sim  # noqa: F401  (fixture reuse)
-
-
-@pytest.fixture
-def rec(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
-    for name in ("AUTO_RECOVER_BLIPS", "AUTO_RECOVER_DROPS", "MENU_FALLBACK"):
-        monkeypatch.setattr(watcher, name, False)
-    return watcher.Recovery()
 
 
 @pytest.fixture
@@ -259,7 +250,7 @@ class FakeProbe:
         self.available, self.reason, self.reason_detail = False, exc.reason, str(exc)
 
 
-def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):  # noqa: F811
+def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):
     monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: FakeProbe(1060.0))
     sim["start_cycle"] = False
@@ -270,7 +261,7 @@ def test_warmup_skipped_when_uptime_continues(sim, watcher, monkeypatch):  # noq
     assert "coupure reseau sans reboot, warmup saute" in log
 
 
-def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch):  # noqa: F811
+def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch):
     monkeypatch.setenv("ROOT_MODE", "auto")
     monkeypatch.setattr(watcher, "RootProbe", lambda *a: FakeProbe(40.0))  # uptime restarted
     sim["start_cycle"] = False
@@ -283,7 +274,7 @@ def test_warmup_kept_after_real_reboot(sim, watcher, monkeypatch):  # noqa: F811
 
 # --- review 0.4.0 fixes: B1 re-probe, B2 capture cap, M2 clean cli, M3 spawn safety ---
 
-def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch):  # noqa: F811
+def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch):
     class FlakyStartup(FakeProbe):
         def __init__(self):
             super().__init__(500.0)
@@ -307,7 +298,7 @@ def test_power_on_reprobes_when_root_was_lost(sim, watcher, monkeypatch):  # noq
     assert "warmup" in log
 
 
-def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch):  # noqa: F811
+def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch):
     class FlakyUptime(FakeProbe):
         def __init__(self):
             super().__init__(500.0)
@@ -339,7 +330,7 @@ def test_root_lost_at_power_on_recovers_after_warmup(sim, watcher, monkeypatch):
     assert p.available is True
 
 
-def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):  # noqa: F811
+def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
     spawns = []
     monkeypatch.setattr(watcher, "spawn_q1_capture", lambda state: spawns.append(state))
     monkeypatch.setattr(watcher, "root_connect", lambda *a: None)
@@ -372,8 +363,7 @@ def test_q1_captures_capped_across_unavailable_flaps(sim, watcher, monkeypatch):
     assert set(spawns) == {"unavailable"}
 
 
-def test_spawn_q1_capture_swallows_oserror(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
+def test_spawn_q1_capture_swallows_oserror(watcher, monkeypatch):
 
     def boom(*args, **kwargs):
         raise OSError("disk full")
@@ -383,8 +373,7 @@ def test_spawn_q1_capture_swallows_oserror(watcher, monkeypatch, tmp_path):
     assert "capture Q1 impossible" in watcher.LOG_FILE.read_text()
 
 
-def test_spawn_q1_capture_happy_path(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
+def test_spawn_q1_capture_happy_path(watcher, monkeypatch):
     calls = []
     monkeypatch.setattr(watcher.subprocess, "Popen", lambda cmd, stdout=None, stderr=None: calls.append(cmd))
     capture = watcher.spawn_q1_capture("down")
@@ -450,7 +439,7 @@ def test_luna_bad_json_redacts_key_material(probe, watcher, monkeypatch):
 
 # --- adaptive polling (step 4 option c): calm 300 s when stable, hot 30 s on transitions ---
 
-def _link_reads(sim, watcher, monkeypatch, states, limit=4000.0):  # noqa: F811
+def _link_reads(sim, watcher, monkeypatch, states, limit=4000.0):
     reads = []
 
     class SeqProbe(FakeProbe):
@@ -481,13 +470,13 @@ def _link_reads(sim, watcher, monkeypatch, states, limit=4000.0):  # noqa: F811
     return len(reads)
 
 
-def test_calm_regime_polls_slowly_when_stable(sim, watcher, monkeypatch):  # noqa: F811
+def test_calm_regime_polls_slowly_when_stable(sim, watcher, monkeypatch):
     reads = _link_reads(sim, watcher, monkeypatch, ["connected"])
     # 900 s hot (30 s) after the route settles, then 300 s calm: ~41 reads over 4000 s
     assert reads < 60
 
 
-def test_hot_regime_polls_fast_while_transitions_continue(sim, watcher, monkeypatch):  # noqa: F811
+def test_hot_regime_polls_fast_while_transitions_continue(sim, watcher, monkeypatch):
     reads = _link_reads(sim, watcher, monkeypatch, ["down", "connected"] * 60)
     # every read is a transition, the hot regime never expires: ~30 s cadence over 4000 s
     assert reads > 100
@@ -528,12 +517,11 @@ def test_connect_bt_treats_131_as_noop_and_other_as_error(probe, watcher, monkey
                 probe.connect_bt()
 
 
-def test_root_connect_writes_route_only_when_needed(probe, watcher, monkeypatch, tmp_path):
+def test_root_connect_writes_route_only_when_needed(probe, watcher, monkeypatch):
     calls = []
     monkeypatch.setattr(probe, "connect_bt", lambda: calls.append("connect"))
     monkeypatch.setattr(probe, "set_route", lambda: calls.append("route"))
     monkeypatch.setattr(watcher, "confirm_popup", lambda ws: calls.append("popup"))
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
     monkeypatch.setattr(watcher, "sound_output", lambda ws: "tv_speaker")
     watcher.root_connect(probe, None)
     assert calls == ["connect", "route", "popup"]
@@ -543,10 +531,9 @@ def test_root_connect_writes_route_only_when_needed(probe, watcher, monkeypatch,
 
 
 @pytest.mark.parametrize("change", ["external_output", "pause"])
-def test_root_connect_never_writes_route_over_a_user_choice(probe, watcher, monkeypatch, tmp_path, change):
+def test_root_connect_never_writes_route_over_a_user_choice(probe, watcher, monkeypatch, change):
     writes = []
-    pause = tmp_path / "paused"
-    monkeypatch.setattr(watcher, "PAUSE_FILE", pause)
+    pause = watcher.PAUSE_FILE
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
     monkeypatch.setattr(watcher, "confirm_popup", lambda ws: None)
     monkeypatch.setattr(probe, "set_route", lambda: writes.append("route"))
@@ -562,9 +549,7 @@ def test_root_connect_never_writes_route_over_a_user_choice(probe, watcher, monk
     assert writes == []
 
 
-def test_confirm_popup_presses_yes_when_focused(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
-    monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
+def test_confirm_popup_presses_yes_when_focused(watcher, monkeypatch):
     monkeypatch.setattr(watcher, "sound_output", lambda ws: "bt_soundbar")
     monkeypatch.setattr(watcher, "popup_state", lambda ws: "YES_FOCUSED")
     pressed = []
@@ -575,9 +560,7 @@ def test_confirm_popup_presses_yes_when_focused(watcher, monkeypatch, tmp_path):
     assert "popup de connexion detecte" in watcher.LOG_FILE.read_text()
 
 
-def test_confirm_popup_absent_means_no_press(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
-    monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
+def test_confirm_popup_absent_means_no_press(watcher, monkeypatch):
     monkeypatch.setattr(watcher, "sound_output", lambda ws: "bt_soundbar")
     monkeypatch.setattr(watcher, "popup_state", lambda ws: "ABSENT")
     pressed = []
@@ -587,14 +570,13 @@ def test_confirm_popup_absent_means_no_press(watcher, monkeypatch, tmp_path):
     assert pressed == []
 
 
-def test_connect_round_dispatches_root_method(watcher, monkeypatch, tmp_path):
+def test_connect_round_dispatches_root_method(watcher, monkeypatch):
     dispatched = []
     monkeypatch.setattr(watcher, "root_connect", lambda probe, ws: dispatched.append(probe))
     monkeypatch.setattr(watcher, "sound_output", lambda ws: "tv_speaker")
     monkeypatch.setattr(watcher, "observe_route",
                         lambda ws: watcher.RouteResult("BT_ROUTE_STABLE", "identity_and_audio_unverified",
                                                        "bt_soundbar"))
-    monkeypatch.setattr(watcher, "PAUSE_FILE", tmp_path / "paused")
     monkeypatch.setattr(watcher.time, "sleep", lambda s: None)
 
     class FakeWS:

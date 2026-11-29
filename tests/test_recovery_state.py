@@ -1,17 +1,6 @@
 """Recovery is the main loop's explicit state machine: pure transitions, no network or clock."""
 import json
 
-import pytest
-from test_main_loop import sim  # noqa: F401  (fixture reuse)
-
-
-@pytest.fixture
-def rec(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
-    for name in ("AUTO_RECOVER_BLIPS", "AUTO_RECOVER_DROPS", "MENU_FALLBACK"):
-        monkeypatch.setattr(watcher, name, False)
-    return watcher.Recovery()
-
 
 def failed(watcher):
     return watcher.RouteResult("FAILED", "output_rolled_back", "tv_speaker")
@@ -79,7 +68,7 @@ def test_snapshot_reports_retry_time_without_private_values(watcher, rec):
     assert "tv_speaker" not in json.dumps(state)
 
 
-def test_main_publishes_state_for_diagnose(sim, watcher, monkeypatch):  # noqa: F811
+def test_main_publishes_state_for_diagnose(sim, watcher, monkeypatch):
     sim["script"] = [True, True]
     sim["run"]()
     state = json.loads(watcher.state_file().read_text())
@@ -90,8 +79,7 @@ def test_main_publishes_state_for_diagnose(sim, watcher, monkeypatch):  # noqa: 
     assert report["watcher"]["pid_alive"] is True  # this test process wrote it
 
 
-def test_missing_or_corrupt_state_is_reported_as_none(watcher, monkeypatch, tmp_path):
-    monkeypatch.setattr(watcher, "LOG_FILE", tmp_path / "w.log")
+def test_missing_or_corrupt_state_is_reported_as_none(watcher, monkeypatch):
     assert watcher.load_state() is None
     watcher.state_file().write_text("[not, json")
     assert watcher.load_state() is None
