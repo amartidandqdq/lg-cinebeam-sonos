@@ -1,6 +1,6 @@
 # lg-cinebeam-sonos — fiche projet et consignes agents
 
-> Dernière mise à jour de la fiche : 2026-11-29
+> Dernière mise à jour de la fiche : 2026-12-04
 
 ## Fiche projet
 
@@ -14,6 +14,7 @@
   - `docs/validation.md` : ce qui a été vraiment testé sur le matériel
 - **Lancer / tester** :
   - Tests : `.venv/bin/python -m pytest -q` et `.venv/bin/ruff check .`
+  - CI complète (tout ce qui compte avant un push) : `ci-local` lance `scripts/ci.sh` (ruff, pytest sur 3 versions de Python, dépendances épinglées, analyse de sécurité bandit, gitleaks). Plus aucun workflow GitHub Actions depuis le 2026-12-04 : CodeQL et Scorecard sont remplacés par bandit et la vérification des dépendances, en local.
   - État du service : `systemctl --user status sonos-watcher`
   - Installation et diagnostic : voir `README.md`. Mise à jour et retour arrière : voir `docs/operations.md`.
   - Le dépôt est **public** : jamais de clé, d'adresse Bluetooth réelle ni de capture d'écran privée.

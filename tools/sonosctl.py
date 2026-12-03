@@ -18,7 +18,7 @@ def soap(path, svc, action, args=""):
         "Content-Type": 'text/xml; charset="utf-8"',
         "SOAPACTION": f'"urn:schemas-upnp-org:service:{svc}:1#{action}"'})
     try:
-        return urllib.request.urlopen(req, timeout=5).read().decode()
+        return urllib.request.urlopen(req, timeout=5).read().decode()  # URL fixe http://IP_LAN:1400, pas d'entrée externe # nosec B310
     except urllib.error.HTTPError as e:
         return f"ERR {e.code} {e.read()[:300]!r}"
 

@@ -49,7 +49,7 @@ def luna(ws, uri, params):
 
 def screenshot(ws, path):
     uri = call(ws, "ssap://tv/executeOneShot")["imageUri"]
-    pathlib.Path(path).write_bytes(urllib.request.urlopen(uri, context=ctx, timeout=10).read())
+    pathlib.Path(path).write_bytes(urllib.request.urlopen(uri, context=ctx, timeout=10).read())  # outil de dépannage : uri renvoyée par le téléviseur (réseau local) # nosec B310
 
 
 if __name__ == "__main__":

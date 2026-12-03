@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Vérifications de la CI locale (remplace .github/workflows/ci.yml et gitleaks.yml).
+# Vérifications de la CI locale (remplace les workflows GitHub ci.yml, gitleaks.yml, codeql.yml et scorecard.yml).
 # Lancé par `ci-local` (hook pre-push) sur une copie propre du commit ; à la main : `ci-local`.
 set -euo pipefail
 
@@ -22,6 +22,20 @@ for i in "${!pids[@]}"; do
   echo "::: Python $py"; cat "$CI_ENV/sortie-$py.log"
 done
 [ "$echec" = 0 ] || { echo "Échec sur au moins une version de Python."; exit 1; }
+
+# Dépendances épinglées (équivalent local de Scorecard « Pinned-Dependencies ») : name==version, rien d'autre.
+echo "::: dépendances épinglées"
+for f in requirements*.txt; do
+  non_epinglees=$(grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[A-Za-z0-9._-]+==[A-Za-z0-9._+!-]+$' || true)
+  if [ -n "$non_epinglees" ]; then
+    echo "$f : dépendance non épinglée (il faut name==version) :"; echo "$non_epinglees"; exit 1
+  fi
+done
+
+# Analyse de sécurité statique (équivalent local de CodeQL) : bandit, avis moyens et graves seulement (-ll).
+# Un faux positif se marque sur sa ligne : « # raison  # nosec Bxxx » (voir README, « Développement »).
+echo "::: bandit"
+"$CI_ENV/py3.13/bin/bandit" -q -r . -x ./.venv -ll
 
 # Secrets : les commits poussés (tout l'historique si on ne connaît pas la base).
 echo "::: gitleaks"

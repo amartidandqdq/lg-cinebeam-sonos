@@ -20,5 +20,5 @@ for a in sys.argv[1:]:
         sp.send(f"type:button\nname:{a}\n\n")
         time.sleep(1.2)
 time.sleep(1)
-lgctl.screenshot(ws, "/tmp/cap.jpg")
+lgctl.screenshot(ws, "/tmp/cap.jpg")  # capture jetable d'outil de dépannage, machine à un seul utilisateur # nosec B108
 print("out:", lgctl.output(ws), "fg:", lgctl.call(ws, "ssap://com.webos.applicationManager/getForegroundAppInfo").get("appId"))

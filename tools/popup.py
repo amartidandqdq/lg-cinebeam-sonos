@@ -6,7 +6,7 @@ ws = lgctl.session()
 
 
 def shot(name):
-    lgctl.screenshot(ws, f"/tmp/{name}.jpg")
+    lgctl.screenshot(ws, f"/tmp/{name}.jpg")  # capture jetable d'outil de dépannage, machine à un seul utilisateur # nosec B108
 
 
 lgctl.luna(ws, "com.webos.service.bluetooth2/a2dp/disconnect", {"address": "aa:bb:cc:00:00:a9"})

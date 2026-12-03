@@ -671,7 +671,7 @@ class RootError(RuntimeError):
 BT2 = "luna://com.webos.service.bluetooth2"
 A2DP_CONNECT = f"{BT2}/a2dp/connect"
 A2DP_STATUS = f"{BT2}/a2dp/getStatus"
-SNOOP_LOG = "/tmp/btsnoop.cfa"  # tmpfs du projecteur ; la pile MTK ecrit <SNOOP_LOG>_MTK* (rotation)
+SNOOP_LOG = "/tmp/btsnoop.cfa"  # chemin du projecteur (tmpfs) ; la pile MTK ecrit <SNOOP_LOG>_MTK* # nosec B108
 
 
 def connect_accepted(reply):

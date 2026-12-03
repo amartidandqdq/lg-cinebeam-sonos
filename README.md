@@ -185,15 +185,15 @@ python -m pytest -q
 openspec validate reliable-local-reconnect --strict
 ```
 
-CI runs locally on the host, not on GitHub: `scripts/ci.sh` (ruff, pytest on Python 3.11, 3.12 and 3.13, gitleaks) is run by the `ci-local` tool from the `pre-push` hook (`.githooks/`, enabled with `ci-local install`), so a failing push is refused with the result in the terminal. `SKIP_CI=1 git push` bypasses it. Tests simulate projector/clock and exercise transport, non-interference, stability, popup focus, pairing refusal, installer preservation and isolated `/etc/hosts` rollback. No test drives physical equipment. The 30-cycle and 48-hour targets are still pending for the candidate, not inferred from fake time.
+CI runs locally on the host, not on GitHub: `scripts/ci.sh` (ruff, pytest on Python 3.11, 3.12 and 3.13, pinned dependencies, bandit security analysis, gitleaks) is run by the `ci-local` tool from the `pre-push` hook (`.githooks/`, enabled with `ci-local install`), so a failing push is refused with the result in the terminal. `SKIP_CI=1 git push` bypasses it. Bandit only matches known risky patterns, so it finds less than CodeQL did (CodeQL also followed data from one function to another). It runs at medium severity and above (`-ll`). A false positive is silenced on its own line with the reason and the test id, e.g. `# reason  # nosec B108`, never by excluding a whole file. Tests simulate projector/clock and exercise transport, non-interference, stability, popup focus, pairing refusal, installer preservation and isolated `/etc/hosts` rollback. No test drives physical equipment. The 30-cycle and 48-hour targets are still pending for the candidate, not inferred from fake time.
 
 ### Automated review and analysis
 
 Free public-repo tooling ships preconfigured:
 
-- **Native, zero signup:** [CodeQL](.github/workflows/codeql.yml) (static security analysis)
-  and [OpenSSF Scorecard](.github/workflows/scorecard.yml) (supply-chain score) run on
-  GitHub Actions; [Dependabot](.github/dependabot.yml) updates `pip` and action pins weekly.
+- **Local, no GitHub Actions:** security analysis (bandit) and pinned-dependency checks run in
+  the local CI (`scripts/ci.sh`). CodeQL, OpenSSF Scorecard and Dependabot are no longer used;
+  Scorecard's GitHub-only checks (branch protection, for example) do not apply here.
 - **One-click web apps:** [CodeRabbit](https://github.com/apps/coderabbitai) and
   [Greptile](https://github.com/apps/greptile) are free for public repositories. The
   repository already carries tuned review behavior in `.coderabbit.yaml` and
