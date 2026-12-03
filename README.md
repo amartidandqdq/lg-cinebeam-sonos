@@ -1,7 +1,5 @@
 # LG CineBeam → Sonos Bluetooth recovery
 
-[![CI](https://github.com/amartidandqdq/lg-cinebeam-sonos/actions/workflows/ci.yml/badge.svg)](https://github.com/amartidandqdq/lg-cinebeam-sonos/actions/workflows/ci.yml)
-[![Gitleaks](https://github.com/amartidandqdq/lg-cinebeam-sonos/actions/workflows/gitleaks.yml/badge.svg)](https://github.com/amartidandqdq/lg-cinebeam-sonos/actions/workflows/gitleaks.yml)
 ![Python 3.11–3.13](https://img.shields.io/badge/Python-3.11–3.13-blue)
 ![MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -187,7 +185,7 @@ python -m pytest -q
 openspec validate reliable-local-reconnect --strict
 ```
 
-CI runs on Python 3.11, 3.12 and 3.13. Tests simulate projector/clock and exercise transport, non-interference, stability, popup focus, pairing refusal, installer preservation and isolated `/etc/hosts` rollback. No test drives physical equipment. The 30-cycle and 48-hour targets are still pending for the candidate, not inferred from fake time.
+CI runs locally on the host, not on GitHub: `scripts/ci.sh` (ruff, pytest on Python 3.11, 3.12 and 3.13, gitleaks) is run by the `ci-local` tool from the `pre-push` hook (`.githooks/`, enabled with `ci-local install`), so a failing push is refused with the result in the terminal. `SKIP_CI=1 git push` bypasses it. Tests simulate projector/clock and exercise transport, non-interference, stability, popup focus, pairing refusal, installer preservation and isolated `/etc/hosts` rollback. No test drives physical equipment. The 30-cycle and 48-hour targets are still pending for the candidate, not inferred from fake time.
 
 ### Automated review and analysis
 
