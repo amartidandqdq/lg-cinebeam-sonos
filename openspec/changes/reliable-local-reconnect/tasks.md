@@ -1,3 +1,5 @@
+> Historique, antérieur à la CI locale du 2026-12-03 (les liens vers GitHub Actions et les PR de CI ne sont plus le chemin actuel).
+
 ## 1. Non-interference
 - [x] 1.1 Observe on startup; classify routes; opt-in ambiguous recovery; regression tests.
 ## 2. Evidence

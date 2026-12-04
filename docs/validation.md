@@ -1,5 +1,7 @@
 # Validation record — 2026-10-26
 
+> Historique, antérieur à la CI locale du 2026-12-03 (les liens vers GitHub Actions et les PR de CI ne sont plus le chemin actuel).
+
 ## Proven historical baseline, not candidate results
 
 Revision `daf39f76b5349f65b98a5a288ff06ae35b2eac59` (v0.2.2) is deployed on the user's Linux host. Earlier short-cycle fix: detected off at 19:00:17 CET, return at 19:00:32, focused popup accepted 19:01:04, bt_soundbar at 19:01:09 on first Luna attempt. Later socket-cleanup revision restarted 19:10:04 and observed the existing BT route without reconnecting. Read-only final check at 19:19:06: bt_soundbar, no popup, active service, zero automatic restarts. User explicitly confirmed sound heard on Sonos while projector content played.

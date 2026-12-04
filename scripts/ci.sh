@@ -4,10 +4,11 @@
 set -euo pipefail
 
 # ruff + pytest sur les trois versions de Python de l'ancienne matrice, en parallèle.
+# Les environnements restent dans CI_ENV et sont refaits quand requirements*.txt change.
+. scripts/ci_venv.sh
 verifier() { # $1 = version de Python
   local venv=$CI_ENV/py$1
-  [ -d "$venv" ] || uv venv -q --python "$1" "$venv"
-  uv pip install -q --python "$venv/bin/python" -r requirements.txt -r requirements-dev.txt
+  preparer_venv "$1" "$venv" requirements.txt requirements-dev.txt
   "$venv/bin/ruff" check .
   "$venv/bin/python" -m pytest -q
 }
@@ -37,8 +38,12 @@ done
 echo "::: bandit"
 "$CI_ENV/py3.13/bin/bandit" -q -r . -x ./.venv -ll
 
-# Secrets : les commits poussés (tout l'historique si on ne connaît pas la base).
+# Secrets : les commits poussés. Base connue : CI_BASE..CI_REV. Base inconnue (nouvelle branche) :
+# tous les commits de CI_REV qui ne sont encore sur aucune branche distante, pas seulement le dernier.
 echo "::: gitleaks"
-range=()
-[ -n "${CI_BASE:-}" ] && range=(--log-opts "$CI_BASE..$CI_REV")
-gitleaks git --no-banner --redact "${range[@]}" "$CI_REPO"
+if [ -n "${CI_BASE:-}" ]; then
+  plage="$CI_BASE..$CI_REV"
+else
+  plage="$CI_REV --not --remotes"
+fi
+gitleaks git --no-banner --redact --log-opts "$plage" "$CI_REPO"

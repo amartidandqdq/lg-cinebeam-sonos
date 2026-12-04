@@ -1,5 +1,7 @@
 # Proposal
 
+> Historique, antérieur à la CI locale du 2026-12-03 (les liens vers GitHub Actions et les PR de CI ne sont plus le chemin actuel).
+
 ## Why
 The working Bluetooth reconnect must avoid taking over an existing audio choice, and report only evidence actually measured. Authentication, screenshots and installation need bounded, testable failure handling.
 

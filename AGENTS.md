@@ -14,7 +14,7 @@
   - `docs/validation.md` : ce qui a été vraiment testé sur le matériel
 - **Lancer / tester** :
   - Tests : `.venv/bin/python -m pytest -q` et `.venv/bin/ruff check .`
-  - CI complète (tout ce qui compte avant un push) : `ci-local` lance `scripts/ci.sh` (ruff, pytest sur 3 versions de Python, dépendances épinglées, analyse de sécurité bandit, gitleaks). Plus aucun workflow GitHub Actions depuis le 2026-12-04 : CodeQL et Scorecard sont remplacés par bandit et la vérification des dépendances, en local.
+  - CI complète (tout ce qui compte avant un push) : `ci-local run` lance `scripts/ci.sh`. Voir la section « CI locale » plus bas.
   - État du service : `systemctl --user status sonos-watcher`
   - Installation et diagnostic : voir `README.md`. Mise à jour et retour arrière : voir `docs/operations.md`.
   - Le dépôt est **public** : jamais de clé, d'adresse Bluetooth réelle ni de capture d'écran privée.
@@ -24,7 +24,21 @@
   - Essais sur le matériel ([ticket #11](https://github.com/amartidandqdq/lg-cinebeam-sonos/issues/11)) : 30 cycles réussis d'affilée, 48 h sans interruption, vérification stricte du certificat, droits d'appairage minimaux
   - Relire et déployer la branche `untangle/2026-11-29` (pas encore poussée sur GitHub)
   - Nettoyer à la main les fausses lignes de test du 29 novembre dans `~/sonos-watcher/watcher.log`
-  - Deux mises à jour de dépendances proposées automatiquement : PR #19 (websockets) et #21 (ruff)
+
+## CI locale
+
+- La CI tourne sur le m720q depuis le 2026-12-03. GitHub Actions ne lance plus rien pour les pushes.
+- `scripts/ci.sh` est la suite de référence : ruff et pytest sur Python 3.11, 3.12 et 3.13, dépendances épinglées, analyse de sécurité bandit, recherche de secrets gitleaks.
+- Le hook `.githooks/pre-push` lance `ci-local`. Si la CI échoue, le push est bloqué.
+- Après un clone : `ci-local install` (active le hook).
+- Tester avant de pousser : `ci-local run`. Pour tout forcer : `ci-local run --full`.
+- Relire un échec : `ci-local log`.
+- `SKIP_CI=1` seulement à titre exceptionnel, et sur demande explicite de l'utilisateur.
+- Un échec poussé est corrigé tout seul par `rustrak-autofix/ci_local_fix.py`, qui pousse directement sur la branche suivie (`main`).
+- Les dépendances (mises à jour patch et mineures de `requirements*.txt`) sont mises à jour le lundi par `rustrak-autofix/deps_local.py`. Dependabot n'est plus utilisé.
+- Ne pas attendre de checks GitHub, et ne pas ouvrir de PR pour faire tourner la CI.
+- Décision (2026-12-04) : CodeQL et OpenSSF Scorecard sont remplacés par `bandit -ll` (avis moyens et graves) et gitleaks, en local. Bandit trouve moins que CodeQL (il ne suit pas les données d'une fonction à l'autre) ; c'est accepté. Un faux positif bandit se marque sur sa ligne (`# raison  # nosec Bxxx`), jamais en excluant un fichier entier.
+- Les environnements Python de la CI sont gardés d'un push à l'autre et refaits à neuf quand `requirements*.txt` change (`scripts/ci_venv.sh`).
 
 ## Règle d'auto-mise-à-jour (obligatoire)
 

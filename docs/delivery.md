@@ -1,5 +1,7 @@
 # Delivery slices
 
+> Historique, antérieur à la CI locale du 2026-12-03 (les liens vers GitHub Actions et les PR de CI ne sont plus le chemin actuel).
+
 These were a dependency chain, not five interchangeable releases. The watcher is shared code;
 review and integrate bottom to top. The final operations slice also contains fixes from the
 independent cross-cutting review. Do not deploy intermediate slices.

@@ -1,2 +1,3 @@
 #!/usr/bin/env bash
-exec ci-local hook
+# Chemin complet : sous cron, ~/.local/bin n'est pas dans PATH.
+exec "${CI_LOCAL_BIN:-$HOME/.local/bin/ci-local}" hook
