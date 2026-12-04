@@ -2,6 +2,7 @@
 # Vérifications de la CI locale (remplace les workflows GitHub ci.yml, gitleaks.yml, codeql.yml et scorecard.yml).
 # Lancé par `ci-local` (hook pre-push) sur une copie propre du commit ; à la main : `ci-local`.
 set -euo pipefail
+source "$CI_LIB"
 
 # ruff + pytest sur les trois versions de Python de l'ancienne matrice, en parallèle.
 # Les environnements restent dans CI_ENV et sont refaits quand requirements*.txt change.
@@ -40,10 +41,4 @@ echo "::: bandit"
 
 # Secrets : les commits poussés. Base connue : CI_BASE..CI_REV. Base inconnue (nouvelle branche) :
 # tous les commits de CI_REV qui ne sont encore sur aucune branche distante, pas seulement le dernier.
-echo "::: gitleaks"
-if [ -n "${CI_BASE:-}" ]; then
-  plage="$CI_BASE..$CI_REV"
-else
-  plage="$CI_REV --not --remotes"
-fi
-gitleaks git --no-banner --redact --log-opts "$plage" "$CI_REPO"
+ci_gitleaks
